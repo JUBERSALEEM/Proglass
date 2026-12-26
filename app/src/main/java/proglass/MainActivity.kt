@@ -4,6 +4,11 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import proglass.ui.ProGlassBottomBar
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -93,7 +98,17 @@ private fun AppRoot() {
     val current = stack.lastOrNull() ?: Screen.Home
     BackHandler(enabled = stack.size > 1) { pop() }
 
-    Surface(Modifier.fillMaxSize()) {
+    val tabIndex = when (current) {
+        Screen.Home -> 0
+        Screen.InquiryList -> 1
+        Screen.ProformaList -> 2
+        Screen.Companies -> 3
+        Screen.Optimize -> 4
+        else -> -1
+    }
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().padding(bottom = if (tabIndex >= 0) 86.dp else 0.dp)) {
+        Surface(Modifier.fillMaxSize()) {
         when (val s = current) {
             Screen.Home -> HomeScreen(
                 store = store,
@@ -158,6 +173,22 @@ private fun AppRoot() {
                 onOpen = { push(Screen.LpoEditor(it)) },
             )
             is Screen.LpoEditor -> LpoEditorScreen(store = store, lpoId = s.id, onBack = { pop() })
+        }
+        }
+        }
+        if (tabIndex >= 0) {
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                ProGlassBottomBar(tabIndex) { idx ->
+                    stack.clear()
+                    stack.add(Screen.Home)
+                    when (idx) {
+                        1 -> push(Screen.InquiryList)
+                        2 -> push(Screen.ProformaList)
+                        3 -> push(Screen.Companies)
+                        4 -> push(Screen.Optimize)
+                    }
+                }
+            }
         }
     }
 

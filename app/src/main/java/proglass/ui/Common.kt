@@ -265,9 +265,14 @@ private fun SpacerDropdowns(sec: proglass.model.SpecSection, onChange: (proglass
             )
             ClayDropdown(
                 label = "Spacer type",
-                value = sec.spacerType,
-                options = proglass.model.GlassCatalog.SPACER_TYPES,
-                onSelect = { onChange(sec.copy(spacerType = it)) },
+                value = proglass.model.GlassCatalog.SPACER_TYPE_OPTIONS
+                    .firstOrNull { it.second == sec.spacerType }?.first ?: sec.spacerType,
+                options = proglass.model.GlassCatalog.SPACER_TYPE_OPTIONS.map { it.first },
+                onSelect = { sel ->
+                    val stored = proglass.model.GlassCatalog.SPACER_TYPE_OPTIONS
+                        .firstOrNull { it.first == sel }?.second ?: "Normal"
+                    onChange(sec.copy(spacerType = stored))
+                },
                 modifier = Modifier.weight(1f),
             )
         }

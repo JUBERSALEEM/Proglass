@@ -101,10 +101,19 @@ object GlassCatalog {
     val THICKNESSES = listOf(3, 4, 5, 6, 8, 10, 12, 15, 19, 25)
     /** Glass colours, kept separate from thickness. */
     val COLORS = listOf("Clear", "Ultra Clear", "Bronze", "Grey", "Blue Green", "Green", "Black", "White", "Frosted")
-    /** Spacer widths (mm). */
-    val SPACER_SIZES = listOf(6, 8, 9, 10, 12, 14, 15, 16, 18, 20, 22, 25)
-    /** Spacer families, kept separate from size. */
+    /** Spacer widths (mm) — standard IG unit widths, not sheet thicknesses. */
+    val SPACER_SIZES = listOf(6, 8, 9, 10, 12, 14, 15, 16, 18, 20, 22, 24, 25)
+    /** Spacer families (stored values), kept separate from size. */
     val SPACER_TYPES = listOf("Normal", "Black", "Warm Edge", "DPS")
+    /** Dropdown display labels for spacer types (display -> stored value).
+     *  The dropdown reads "Normal (Silver)" while specifications print
+     *  just "ASP" (see SpecSection.spacer) — never "Silver ASP". */
+    val SPACER_TYPE_OPTIONS = listOf(
+        "Normal (Silver)" to "Normal",
+        "Black" to "Black",
+        "Warm Edge" to "Warm Edge",
+        "DPS" to "DPS",
+    )
     /** Laminate interlayers. */
     val INTERLAYERS = listOf("PVB", "SGP", "EVA")
     /** Pane finishes (FT = fully tempered, HS = heat strengthened). */
@@ -181,8 +190,17 @@ data class SpecSection(
     /** Inner pane build (DGU/LAM) or laminated pane build (DGU+LAM). */
     val pane2Build: String get() = GlassCatalog.paneBuild(pane2ThicknessMm, pane2Color, pane2Finish)
 
-    /** Air spacer, e.g. "12mm Normal", "16mm Warm Edge", "12mm Black". */
-    val spacer: String get() = "${spacerSizeMm}mm ${spacerType}".trim()
+    /**
+     * Air spacer as printed in specifications: Normal (Silver) prints
+     * simply as "ASP" (e.g. "12mm ASP"), Black as "12mm Black ASP",
+     * Warm Edge / DPS keep their family name.
+     */
+    val spacer: String get() = when (spacerType) {
+        "Black" -> "${spacerSizeMm}mm Black ASP"
+        "Warm Edge" -> "${spacerSizeMm}mm Warm Edge"
+        "DPS" -> "${spacerSizeMm}mm DPS"
+        else -> "${spacerSizeMm}mm ASP"
+    }
 
     /** Interlayer for LAM / DGU+LAM, e.g. "PVB". */
     val interlayer: String get() = interlayerType

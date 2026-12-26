@@ -28,12 +28,15 @@ import androidx.compose.ui.unit.sp
  * light/dark setting. Components branch on [LocalClayMode].
  */
 object Brand {
-    val Navy = Color(0xFF0B2239)
-    val NavyLight = Color(0xFF14456E)
-    val Teal = Color(0xFF19B8A6)
-    val TealDark = Color(0xFF0E8A7B)
-    val GlassLight = Color(0xFFBFEFF7)
-    val Ink = Color(0xFF18222E)
+    // Rich glass-blue palette (the app is for glass): deep sapphire navy,
+    // bright glass blue and aqua-teal highlights over pale ice surfaces.
+    val Navy = Color(0xFF0A3D91)       // rich royal blue (primary)
+    val NavyDeep = Color(0xFF062B5B)   // deepest sapphire (hero gradient)
+    val NavyLight = Color(0xFF1466B8)  // bright glass blue
+    val Teal = Color(0xFF12B5A5)
+    val TealDark = Color(0xFF0B8A7D)
+    val GlassLight = Color(0xFFC7E9FF)
+    val Ink = Color(0xFF10233B)
 
     // Clay tokens (light)
     val Board = Color(0xFFE6ECF5)
@@ -101,7 +104,7 @@ private val BusinessShapes = Shapes(
 private val ClayLight = lightColorScheme(
     primary = Brand.Navy,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFD9E4F2),
+    primaryContainer = Color(0xFFD7E6F7),
     onPrimaryContainer = Brand.Navy,
     secondary = Brand.TealDark,
     onSecondary = Color.White,

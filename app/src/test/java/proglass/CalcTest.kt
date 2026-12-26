@@ -46,7 +46,7 @@ class CalcTest {
         val sgu = SpecSection(glassType = GlassTypes.SGU)
         assertEquals("6mm Clear FT", sgu.generatedSpecLabel)
         val dgu = SpecSection(glassType = GlassTypes.DGU, pane2Color = "Bronze")
-        assertEquals("6mm Clear FT + 12mm Normal + 6mm Bronze FT", dgu.generatedSpecLabel)
+        assertEquals("6mm Clear FT + 12mm ASP + 6mm Bronze FT", dgu.generatedSpecLabel)
         val warmEdge = dgu.copy(spacerSizeMm = 16, spacerType = "Warm Edge")
         assertEquals("6mm Clear FT + 16mm Warm Edge + 6mm Bronze FT", warmEdge.generatedSpecLabel)
         val lam = SpecSection(glassType = GlassTypes.LAM, pane1Finish = "", pane2Finish = "")

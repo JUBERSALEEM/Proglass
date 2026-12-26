@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.dp
 import proglass.core.AppStore
 import kotlinx.coroutines.launch
 
-const val APP_VERSION_LABEL = "1.3.0"
+const val APP_VERSION_LABEL = "1.4.0"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
