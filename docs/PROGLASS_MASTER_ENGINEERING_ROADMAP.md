@@ -60,7 +60,7 @@ changes or a developer machine. A test that exists but was not run is recorded a
 | Phase | Name | Audit findings | Status | Commits | Tests required | Tests actually executed | Build verification | Remaining risks | User approval |
 |---|---|---|---|---|---|---|---|---|---|
 | 1 | Business Data Protection | DA-01, DA-02, RB-09 | **VERIFIED** (not APPROVED) | `eb53ea2`, `5b6ceba` (corrections), bot APKs `01a9325`/`1408201`, CI plumbing `69dbfe3`/`732d2d9`/`3ee8a51` | Corrupt-file, backup-recovery, concurrent-save, failed-write, tmp-cleanup, legacy-compat, last-known-good preservation, replacement-failure | **25 executed, 25 passed** (CalcTest 5, OptEngineTest 6, StoreFileTest 14) — CI `testDebugUnitTest` run **51990130958**: tests=25 failures=0 errors=0 skipped=0 (also green 51989416925/51989712228/51989920317) | CI `assembleDebug` SUCCESS (51987883467, 51989416824; 51989712212 build-step ✓, bot publish raced a concurrent push) | No physical-device verification yet; backup-restore best-effort | Execution + corrections **user-directed**; result approval **PENDING** |
-| 2 | Calculation and Input Safety | DA-03, DA-04, DA-14, DA-15, DA-17, DA-28, DA-31 | NOT STARTED | — | Qty-0 round-trip/import, percent bounds, numbering, stocks-empty, decimal-cap/finite, validation boundaries | — | — | — | Not approved |
+| 2 | Calculation and Input Safety | DA-03, DA-04, DA-14, DA-15, DA-17, DA-28, DA-31 | **VERIFIED** (not APPROVED) | `19db2c3` (code), `50bf577` (bot APK), docs commit follows report | Qty-0 round-trip/import, percent bounds, numbering, stocks-empty, decimal-cap/finite, validation boundaries, overflow/rounding | **59 executed, 59 passed** (25 baseline → +34 new `InputSafetyTest`; failures=0 errors=0 skipped=0, CI run 51991883850) | CI `assembleDebug` SUCCESS run 51991883926; bot `50bf577` | No physical-device verification; org.json paths logic-tested via pure helpers; import qty ceiling = DA-06 (Phase 4); DA-31 currency/status remainder documented | Execution **user-authorised**; result approval **PENDING** |
 | 3 | Import/Export Security and Reliability | DA-05, DA-16, DA-18, DA-21, DA-22, RB-03, RB-04, RB-08 | NOT STARTED | — | ZIP-bomb caps, formula cells, CSV injection, PDF pagination, save-result honesty, cache pruning | — | — | — | Not approved |
 | 4 | Optimizer and Cut-List Correctness | DA-06, DA-08, DA-09, DA-23, RB-01, RB-02 | NOT STARTED | — | Expanded-piece ceiling, stage=depth, remnant cuts, colour grouping/substitution, conservation/stress | — | — | — | Not approved |
 | 5 | Unsaved-Work Protection | DA-10, DA-11, DA-12, DA-13, DA-20, RB-05, RB-06, RB-07 | NOT STARTED | — | Dirty-back prompt, process-death restore, delete confirmations, double-tap guards, lifecycle | — | — | — | Not approved |
@@ -76,8 +76,8 @@ Status per finding: `OPEN` until its phase is VERIFIED. Phase 1 may also close R
 |---|---|---|---|---|
 | DA-01 | CRITICAL | 1 | Corrupt store → silent total wipe, no backup/quarantine/warning | **VERIFIED** (`eb53ea2` backup recovery + quarantine; `5b6ceba` user-visible dialogs) — CI tests executed green; not APPROVED (user review pending); device-unverified |
 | DA-02 | HIGH | 1 | Concurrent persists race on shared tmp (torn file / lost update) | **VERIFIED** (`eb53ea2` mutex-serialised saves, payload built in-lock; `5b6ceba` atomic-only replacement + saveError gating) — CI tests executed green; not APPROVED |
-| DA-03 | HIGH | 2 | Qty 0 resurrected to 1 on reload (Store.kt:627) and import (Files.kt:381) | OPEN |
-| DA-04 | HIGH | 2 | Discount/tax % unbounded → negative totals (Calc.kt:209-218) | OPEN |
+| DA-03 | HIGH | 2 | Qty 0 resurrected to 1 on reload (Store.kt:627) and import (Files.kt:381) | **VERIFIED** (`19db2c3`: `qtyOnLoad` preserves 0 in store+import; import skips qty-0 rows counted) — CI tests executed; not APPROVED |
+| DA-04 | HIGH | 2 | Discount/tax % unbounded → negative totals (Calc.kt:209-218) | **VERIFIED** (`19db2c3`: 0–100 validation at save for PI+LPO, calc legacy guard, charge validation) — CI tests executed (150% legacy → taxable 0, never negative); not APPROVED |
 | DA-05 | HIGH | 3 | XLSX import unbounded ZIP decompression → OOM (Files.kt:201-213) | OPEN |
 | DA-06 | HIGH | 4 | Optimizer `expand()` qty unbounded → OOM (Optimizer.kt:519) | OPEN |
 | DA-07 | HIGH | 6 | No edge-to-edge inset handling at targetSdk 35 | OPEN |
@@ -87,10 +87,10 @@ Status per finding: `OPEN` until its phase is VERIFIED. Phase 1 may also close R
 | DA-11 | MEDIUM | 5 | Process death loses all editing (0× rememberSaveable; in-memory nav) | OPEN |
 | DA-12 | MEDIUM | 5 | List Delete buttons act instantly, no confirmation (InquiryScreens:169, ProformaScreens:168) | OPEN |
 | DA-13 | MEDIUM | 5 | Spec-group removal instantly deletes its lines (InquiryScreens:684) | OPEN |
-| DA-14 | MEDIUM | 2 | Duplicate document numbers possible; highest reused after delete | OPEN |
-| DA-15 | MEDIUM | 2 | All stocks deleted → defaults resurrect on restart (Store.kt:92) | OPEN |
+| DA-14 | MEDIUM | 2 | Duplicate document numbers possible; highest reused after delete | **VERIFIED** (`19db2c3`: persisted `numberSeq` high-water + uniqueness validation/save guard) — CI tests executed (delete-002→next is 003); not APPROVED |
+| DA-15 | MEDIUM | 2 | All stocks deleted → defaults resurrect on restart (Store.kt:92) | **VERIFIED** (`19db2c3`: present-empty respected via `stocksOnLoad`; defaults only when key absent) — CI tests executed; not APPROVED |
 | DA-16 | MEDIUM | 3 | CSV formula injection via free-text cells (Files.kt:40-51) | OPEN |
-| DA-17 | MEDIUM | 2 | Decimal fields uncapped → Infinity → Money.round crash (Common.kt:493, Calc.kt:23) | OPEN |
+| DA-17 | MEDIUM | 2 | Decimal fields uncapped → Infinity → Money.round crash (Common.kt:493, Calc.kt:23) | **VERIFIED** (`19db2c3`: 12-char/single-dot/finite field guards + Money/round3/fmt3 non-finite-safe) — CI tests executed (400-digit paste rejected; ∞ renders 0.00); not APPROVED |
 | DA-18 | MEDIUM | 3 | PDF panels clip overflow instead of paginating (Files.kt:877, 951, 617) | OPEN |
 | DA-19 | MEDIUM | 7 | Preview ≠ PDF dual renderers; UI falsely claims identity | OPEN |
 | DA-20 | MEDIUM | 5 | Double-tap convert/create duplicates documents | OPEN |
@@ -101,10 +101,10 @@ Status per finding: `OPEN` until its phase is VERIFIED. Phase 1 may also close R
 | DA-25 | LOW | 6 | Version string hardcoded ×3 (gradle, AboutScreens:60, HomeScreen:159) | OPEN |
 | DA-26 | MEDIUM | 7 | Docs describe removed Step-4 estimator/surcharge as current | OPEN |
 | DA-27 | LOW | 7 | Dead code (`globalIndexByLocal`, no-op loop), label-keyed field state | OPEN |
-| DA-28 | LOW | 2 | `isEmpty` ignores qty/price → validation skips rows (Models.kt:67) | OPEN |
+| DA-28 | LOW | 2 | `isEmpty` ignores qty/price → validation skips rows (Models.kt:67) | **VERIFIED** (`19db2c3`: `isEmpty` includes qty/price; price finite≥0 validated) — CI tests executed; not APPROVED |
 | DA-29 | LOW | 7 | Heavy snapshot/preview work inside composition per keystroke | OPEN |
 | DA-30 | LOW | 6 | A11y semantics gaps (ClayDropdown, bottom bar targets, per-table metricMode) | OPEN |
-| DA-31 | LOW | 2 | Lenient parsing masks corruption; schema `version` written never read | OPEN |
+| DA-31 | LOW | 2 | Lenient parsing masks corruption; schema `version` written never read | **VERIFIED (essentials)** (`19db2c3`: version gate + strict section types + `requireId` → Phase 1 recovery) — CI tests executed for pure rules; remainder: currency/status `normalize` pass-through unchanged, documented for Phase 7 disposition; not APPROVED |
 | DA-32 | HIGH | 6 | Release signing not wired; targetSdk 35 vs Play API-36 deadline | OPEN |
 | RB-01 | RISK | 4 | Optimizer runtime/cancellation on very large jobs | OPEN |
 | RB-02 | RISK | 4 | Multi-start re-expands pieces per combo | OPEN |
@@ -256,6 +256,19 @@ the execution venue. First full-suite execution: 25/25 passed (run 51990130958).
   race (build step succeeded; corrections APK `1408201` published by the prior run).
   DA-01/DA-02/RB-09 → VERIFIED (device behaviour still unverified, Rule 7). User
   approval of Phase 1 result: PENDING. **Phase 2 NOT STARTED — awaits explicit approval.**
+- **2026-12-26 — Phase 2 VERIFIED (not APPROVED).** User authorised Phase 2 only.
+  Starting HEAD `94e981c` (baseline dispatched pre-edit: unit run 51991419792 = 25/25,
+  build run 51991422602 SUCCESS) → code commit `19db2c3` → bot APK `50bf577`; report:
+  `docs/PROGLASS_PHASE2_COMPLETION_REPORT.md`. DA-03 (qty-0 preserved store+import),
+  DA-04 (0–100% validation; calc legacy guard; 150% can no longer produce negative
+  totals), DA-14 (persisted high-water numbering + uniqueness), DA-15 (explicit-empty
+  stocks respected), DA-17 (decimal caps/finite guards; Money non-finite-safe; Long/Double
+  overflow fixes), DA-28 (`isEmpty` qty/price + price validation), DA-31 (version gate +
+  strict sections/ids, essentials scope). **Tests executed: 59/59 passed** (run
+  51991883850; +34 new in `InputSafetyTest`), build SUCCESS (run 51991883926). Device
+  verification: none. DA-06 import qty ceiling remains Phase 4; DA-31 currency/status
+  remainder documented for Phase 7. User approval of Phase 2 result: PENDING.
+  **Phase 3 NOT STARTED — awaits explicit approval.**
 
 ## Session log
 
@@ -267,3 +280,7 @@ the execution venue. First full-suite execution: 25/25 passed (run 51990130958).
 - 2026-12-26 · Phase 1 corrections after independent review (`5b6ceba`): warnings
   surfaced, atomic-only replacement, CI test execution (**25/25 passed**, run
   51990130958) → Phase 1 **VERIFIED** (approval pending); **STOP** — Phase 2 not begun.
+- 2026-12-26 · Phase 2 implemented (`19db2c3`) after user authorisation: DA-03/04/14/15/
+  17/28/31 fixed; **59/59 tests executed green** (run 51991883850), build green
+  (51991883926); completion report filed; Phase 2 **VERIFIED** (approval pending);
+  **STOP** — Phase 3 not begun, awaiting user approval.
