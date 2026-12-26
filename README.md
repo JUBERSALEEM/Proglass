@@ -17,7 +17,7 @@ Package: `com.proglass` · Min Android 8.0 (API 26) · Target Android 15 (API 35
 - PDF export, duplicate, delete, and one-tap **Convert to Proforma Invoice**
 
 ### 🧾 Proforma Invoice (from reference Steps 4, 5, 6)
-- **Step 4 — Pricing estimator:** SGU / DGU / LAM / DGU+LAM sections with pane prices, spacer/PVB/interlayer, cutting & tempering, yield factor (with safe fallback + warning), margin %, manual base-rate override, surcharge % and perimeter factor. Formulas ported 1:1 from the desktop reference (see [docs/FORMULAS_AND_FORMATS.md](docs/FORMULAS_AND_FORMATS.md))
+- **Step 4 — Spec generator:** SGU / DGU / LAM / DGU+LAM pane-build sections that generate the specification label printed on the A4 document. **No per-SQM price calculation anywhere** — Price per SQM is entered manually on each Step 5 row.
 - **Step 5 — Dimension grid:** spec groups synced 1:1 with Step 4 sections; GlassRef/W1/H1/W2/H2/Qty with live SQM, Total SQM, LM and Value; rates auto-fill from Step 4 (surcharge ≥ 4 SQM), per-row manual override; size import per group
 - **Step 6 — Other charges:** all 17 reference predefined templates (Argon, Silicon bed, Overlap, Polish, Holes, Sandblasting, Delivery, U-Insert…) driven live by Step 5 metrics (SQM/LM/pieces), quantity overrides, **wastage %**, custom charges, Advanced auto-suggest
 - Discount + tax, status workflow (Draft → Sent → Approved/Rejected/Expired/Cancelled), linked-inquiry tracking
@@ -70,7 +70,7 @@ Unit tests cover: 0.5 SQM floor, SGU/DGU rate formulas (incl. the reference work
 app/src/main/java/proglass/
   MainActivity.kt        entry, navigation back-stack, splash + terms gate
   model/Models.kt        Inquiry, Proforma (Step 4 sections, Step 5 lines, Step 6 charges), stocks
-  core/Calc.kt           SQM/money rules, Step 4 pricing, Step 5/6 math (ported)
+  core/Calc.kt           SQM/money rules, manual row pricing, Step 5/6 math (ported)
   core/Store.kt          on-device JSON store, numbering, inquiry→proforma conversion
   core/Files.kt          Excel/CSV/PDF engine + import/export row builders
   optimize/Optimizer.kt  guillotine engine port (margins, packer, governor, remnants, cuts)
@@ -87,7 +87,7 @@ Follow **[docs/PLAY_STORE.md](docs/PLAY_STORE.md)** — signing, the privacy-pol
 
 Business logic for the proforma flow was ported from the desktop reference
 ([ProGlassAutomationADV](https://github.com/ZuberSaleem/ProGlassAutomationADV/tree/arena/f61d80ff-proglassautomationadv)),
-**Steps 4, 5 and 6 only** — pricing estimator formulas, the Step 5 grid
+**Steps 4, 5 and 6 only** — the Step 4 spec generator, the Step 5 grid
 (SQM/LM/value rules incl. the ≥4 SQM surcharge), and Step 6 charge templates &
 metrics — plus the inquiry lifecycle/validation rules and the guillotine
 optimization engine (margin profiles, PlatePattern scoring, cut steps, remnant reuse).

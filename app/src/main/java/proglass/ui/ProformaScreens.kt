@@ -1,5 +1,10 @@
 package proglass.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -49,7 +54,9 @@ import proglass.core.LineCalc
 import proglass.core.LineImport
 import proglass.core.Money
 import proglass.core.PiCalc
-import proglass.core.PricingCalc
+import proglass.core.ManualPricing
+import proglass.core.num
+import proglass.core.num3
 import proglass.core.SqmCalc
 import proglass.core.XlsxIo
 import proglass.core.proformaChargesRows
@@ -64,7 +71,7 @@ import proglass.model.CustomCharge
 import proglass.model.GlassLine
 import proglass.model.GlassTypes
 import proglass.model.PiStatuses
-import proglass.model.PricingSection
+import proglass.model.SpecSection
 import proglass.model.ProformaInvoice
 import proglass.model.ValidationLimits
 import proglass.model.newId
@@ -149,7 +156,7 @@ fun ProformaListScreen(
 }
 
 /** Wizard tabs for the proforma editor — the reference Steps 4, 5 and 6 plus a summary. */
-private val WIZARD_STEPS = listOf("1 Pricing · Step 4", "2 Items · Step 5", "3 Charges · Step 6", "4 Summary")
+private val WIZARD_STEPS = listOf("1 Specs · Step 4", "2 Items · Step 5", "3 Charges · Step 6", "4 Summary")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -181,8 +188,8 @@ fun ProformaEditorScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
     val sections = remember(proformaId) {
-        mutableStateListOf<PricingSection>().apply {
-            addAll(original?.sections?.takeIf { it.isNotEmpty() } ?: listOf(PricingSection()))
+        mutableStateListOf<SpecSection>().apply {
+            addAll(original?.sections?.takeIf { it.isNotEmpty() } ?: listOf(SpecSection()))
         }
     }
     val lines = remember(proformaId) {
@@ -265,12 +272,11 @@ fun ProformaEditorScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 when (step) {
-                    0 -> Step4Pricing(
+                    0 -> Step4SpecGenerator(
                         sections = sections,
-                        currency = currency,
                         onChange = { idx, sec -> sections[idx] = sec },
                         onAdd = {
-                            sections.add(PricingSection(name = "Spec ${sections.size + 1}"))
+                            sections.add(SpecSection(name = "Spec ${sections.size + 1}"))
                         },
                         onRemove = { idx ->
                             if (sections.size > 1) {
@@ -344,6 +350,9 @@ fun ProformaEditorScreen(
                         terms = termsText, onTerms = { termsText = it },
                         pi = snapshot(),
                         errors = ValidationLimits.validateProforma(snapshot()),
+                        companyName = store.companyName,
+                        companyLocation = store.companyLocation,
+                        companyTrn = store.companyTrn,
                         onSave = { doSave() },
                     )
                 }
@@ -366,7 +375,7 @@ fun ProformaEditorScreen(
                 GlassCard {
                     SectionTitle("Export proforma invoice")
                     Text(
-                        "Excel: Items, Charges and Summary sheets. CSV: item grid. PDF: client-ready document with pricing basis and charges.",
+                        "Excel: Items, Charges and Summary sheets (single-row grid with manual Price). CSV: item grid. PDF: professional A4 proforma invoice.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(8.dp))
@@ -383,7 +392,7 @@ fun ProformaEditorScreen(
                             )
                         },
                         csv = { proformaLinesRows(snap) },
-                        pdf = { proformaPdfBytes(snap) },
+                        pdf = { proformaPdfBytes(snap, store.companyName, store.companyLocation, store.companyTrn) },
                     )
                 }
                 Spacer(Modifier.height(28.dp))
@@ -407,33 +416,36 @@ fun ProformaEditorScreen(
     }
 }
 
-// ── Step 4: Pricing estimator ───────────────────────────────────────────────
+// ── Step 4: Spec generator (no price calculation) ───────────────────────────
 
 @Composable
-private fun Step4Pricing(
-    sections: List<PricingSection>,
-    currency: String,
-    onChange: (Int, PricingSection) -> Unit,
+private fun Step4SpecGenerator(
+    sections: List<SpecSection>,
+    onChange: (Int, SpecSection) -> Unit,
     onAdd: () -> Unit,
     onRemove: (Int) -> Unit,
 ) {
     Text(
-        "Step 4 — Pricing estimator (ported from the desktop reference). " +
-            "Estimated rate = cost basis × (1 + margin%). Panels ≥ 4 SQM use the surcharge rate in Step 5.",
+        "Step 4 — Spec generator. Choose the glass build for each spec group; the generated specification label is what prints on the A4 document. " +
+            "There is no price calculation here — enter the Price per SQM by hand on each row in Step 5.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     sections.forEachIndexed { idx, sec ->
-        PricingSectionCard(idx, sec, currency, onChange = { onChange(idx, it) }, onRemove = { onRemove(idx) }, canRemove = sections.size > 1)
+        SpecGeneratorCard(
+            index = idx, sec = sec,
+            onChange = { onChange(idx, it) },
+            onRemove = { onRemove(idx) },
+            canRemove = sections.size > 1,
+        )
     }
-    AddLineButton("Add spec section") { onAdd() }
+    AddLineButton("Add spec group") { onAdd() }
 }
 
 @Composable
-private fun PricingSectionCard(
+private fun SpecGeneratorCard(
     index: Int,
-    sec: PricingSection,
-    currency: String,
-    onChange: (PricingSection) -> Unit,
+    sec: SpecSection,
+    onChange: (SpecSection) -> Unit,
     onRemove: () -> Unit,
     canRemove: Boolean,
 ) {
@@ -443,111 +455,79 @@ private fun PricingSectionCard(
             OutlinedTextField(
                 value = nameText,
                 onValueChange = { nameText = it; onChange(sec.copy(name = it)) },
-                label = { Text("Section name") }, modifier = Modifier.weight(1f), singleLine = true,
+                label = { Text("Group name") }, modifier = Modifier.weight(1f), singleLine = true,
             )
             if (canRemove) {
-                IconButton(onClick = onRemove) { Icon(Icons.Filled.Delete, "Remove section", tint = MaterialTheme.colorScheme.error) }
+                IconButton(onClick = onRemove) { Icon(Icons.Filled.Delete, "Remove group", tint = MaterialTheme.colorScheme.error) }
             }
         }
         Spacer(Modifier.height(8.dp))
         Text("Glass type", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
         ChipSelectRow(GlassTypes.ALL, sec.glassType) { onChange(sec.copy(glassType = it)) }
         Spacer(Modifier.height(8.dp))
-        ProField("Spec label (e.g. 6mm Clear FT + 12 ASP + 6mm Bronze)", sec.specLabel, { onChange(sec.copy(specLabel = it)) })
-        Spacer(Modifier.height(8.dp))
-        ProField("Thickness / build", sec.thicknessLabel, { onChange(sec.copy(thicknessLabel = it)) })
-        Spacer(Modifier.height(10.dp))
 
-        // Price fields per glass type (reference Step 4 panels).
+        // Pane-build fields per glass type (builds only — no costs).
         when (sec.glassType) {
-            GlassTypes.SGU -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DoubleField("Base price/sqm", sec.price1, { onChange(sec.copy(price1 = it)) }, Modifier.weight(1f))
-                DoubleField("Cutting/sqm", sec.cuttingCost, { onChange(sec.copy(cuttingCost = it)) }, Modifier.weight(1f))
-                DoubleField("Tempering/sqm", sec.temperingCost, { onChange(sec.copy(temperingCost = it)) }, Modifier.weight(1f))
+            GlassTypes.SGU -> {
+                ProField("Pane build (e.g. 6mm Clear FT)", sec.pane1Build, { onChange(sec.copy(pane1Build = it)) })
             }
-            GlassTypes.DGU -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlassTypes.DGU -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DoubleField("Outer price/sqm", sec.price1, { onChange(sec.copy(price1 = it)) }, Modifier.weight(1f))
-                    DoubleField("Inner price/sqm", sec.price2, { onChange(sec.copy(price2 = it)) }, Modifier.weight(1f))
+                    ProField("Outer pane (e.g. 6mm Clear FT)", sec.pane1Build, { onChange(sec.copy(pane1Build = it)) }, Modifier.weight(1f))
+                    ProField("Inner pane (e.g. 6mm Bronze FT)", sec.pane2Build, { onChange(sec.copy(pane2Build = it)) }, Modifier.weight(1f))
                 }
-                DoubleField("Spacer price/sqm", sec.spacerPrice, { onChange(sec.copy(spacerPrice = it)) })
+                Spacer(Modifier.height(8.dp))
+                ProField("Spacer / air gap (e.g. 12mm ASP)", sec.spacer, { onChange(sec.copy(spacer = it)) })
             }
-            GlassTypes.LAM -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlassTypes.LAM -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DoubleField("Outer price/sqm", sec.price1, { onChange(sec.copy(price1 = it)) }, Modifier.weight(1f))
-                    DoubleField("Inner price/sqm", sec.price2, { onChange(sec.copy(price2 = it)) }, Modifier.weight(1f))
+                    ProField("Outer pane (e.g. 6mm Clear FT)", sec.pane1Build, { onChange(sec.copy(pane1Build = it)) }, Modifier.weight(1f))
+                    ProField("Inner pane (e.g. 6mm Clear FT)", sec.pane2Build, { onChange(sec.copy(pane2Build = it)) }, Modifier.weight(1f))
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DoubleField("PVB rate/sqm", sec.pvbRate, { onChange(sec.copy(pvbRate = it)) }, Modifier.weight(1f))
-                    DoubleField("Cutting (total)/sqm", sec.cuttingCost, { onChange(sec.copy(cuttingCost = it)) }, Modifier.weight(1f))
-                }
-                DoubleField("Tempering (total)/sqm", sec.temperingCost, { onChange(sec.copy(temperingCost = it)) })
+                Spacer(Modifier.height(8.dp))
+                ProField("Interlayer (e.g. PVB)", sec.interlayer, { onChange(sec.copy(interlayer = it)) })
             }
-            else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { // DGU+LAM
+            else -> { // DGU+LAM
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DoubleField("Outer price/sqm", sec.price1, { onChange(sec.copy(price1 = it)) }, Modifier.weight(1f))
-                    DoubleField("Lam. pane price/sqm (each)", sec.price3, { onChange(sec.copy(price3 = it)) }, Modifier.weight(1f))
+                    ProField("Outer pane (e.g. 6mm Clear FT)", sec.pane1Build, { onChange(sec.copy(pane1Build = it)) }, Modifier.weight(1f))
+                    ProField("Laminated panes (e.g. 6mm Clear FT)", sec.pane2Build, { onChange(sec.copy(pane2Build = it)) }, Modifier.weight(1f))
                 }
+                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DoubleField("Spacer/sqm", sec.spacerPrice, { onChange(sec.copy(spacerPrice = it)) }, Modifier.weight(1f))
-                    DoubleField("Interlayer/sqm", sec.interlayerPrice, { onChange(sec.copy(interlayerPrice = it)) }, Modifier.weight(1f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DoubleField("Cutting total/sqm", sec.cuttingCost, { onChange(sec.copy(cuttingCost = it)) }, Modifier.weight(1f))
-                    DoubleField("Tempering total/sqm", sec.temperingCost, { onChange(sec.copy(temperingCost = it)) }, Modifier.weight(1f))
+                    ProField("Spacer / air gap (e.g. 12mm ASP)", sec.spacer, { onChange(sec.copy(spacer = it)) }, Modifier.weight(1f))
+                    ProField("Interlayer (e.g. PVB)", sec.interlayer, { onChange(sec.copy(interlayer = it)) }, Modifier.weight(1f))
                 }
             }
         }
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DoubleField("Yield factor", sec.yieldFactor, { onChange(sec.copy(yieldFactor = it)) }, Modifier.weight(1f))
-            DoubleField("Margin %", sec.marginPercent, { onChange(sec.copy(marginPercent = it)) }, Modifier.weight(1f))
-        }
-        PricingCalc.yieldWarning(sec)?.let {
-            Spacer(Modifier.height(6.dp))
-            Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DoubleField("Surcharge % (≥4 SQM)", sec.surchargePercent, { onChange(sec.copy(surchargePercent = it)) }, Modifier.weight(1f))
-            IntField("Perimeter factor (LM)", sec.perimeterFactor, { onChange(sec.copy(perimeterFactor = it.coerceAtLeast(1))) }, Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(8.dp))
-        DoubleField(
-            "Manual base rate/sqm (0 = use estimate)",
-            sec.manualBaseRate ?: 0.0,
-            { v -> onChange(sec.copy(manualBaseRate = if (v > 0) v else null)) },
+        ProField(
+            "Spec label override (optional — blank = generated from builds)",
+            sec.specLabel, { onChange(sec.copy(specLabel = it)) },
         )
-        Spacer(Modifier.height(10.dp))
-        // Live estimate readout (basis → rate, exactly like the reference).
-        GlassCard {
-            Text("${sec.name} · ${sec.glassType} · ${sec.thicknessLabel}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Cost basis (pre-margin)", style = MaterialTheme.typography.bodySmall)
-                Text(Money.fmt(PricingCalc.basis(sec), currency), style = MaterialTheme.typography.bodySmall)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Estimated rate/sqm", style = MaterialTheme.typography.bodySmall)
-                Text(Money.fmt(PricingCalc.estimatedRate(sec), currency), fontWeight = FontWeight.SemiBold)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Base rate used in Step 5", style = MaterialTheme.typography.bodySmall)
-                Text(Money.fmt(PricingCalc.baseRate(sec), currency), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Surcharge rate (≥ 4 SQM)", style = MaterialTheme.typography.bodySmall)
-                Text(Money.fmt(PricingCalc.surchargeRate(sec), currency), style = MaterialTheme.typography.bodySmall)
-            }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Generated specification:", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                sec.displaySpecLabel.ifBlank { "—" },
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+            )
         }
+        Spacer(Modifier.height(8.dp))
+        IntField(
+            "Perimeter factor (LM — Step 6 linear-metre charges)",
+            sec.perimeterFactor, { onChange(sec.copy(perimeterFactor = it.coerceAtLeast(1))) },
+        )
     }
 }
 
-// ── Step 5: Item grid ───────────────────────────────────────────────────────
+// ── Step 5: Item grid (single-row lines with manual Price) ──────────────────
 
 @Composable
 private fun Step5Items(
     snapshot: ProformaInvoice,
-    sections: List<PricingSection>,
+    sections: List<SpecSection>,
     lines: MutableList<GlassLine>,
     currency: String,
     onLineChange: (Int, GlassLine) -> Unit,
@@ -558,8 +538,8 @@ private fun Step5Items(
     onOpenOptimizer: () -> Unit,
 ) {
     Text(
-        "Step 5 — Dimension grid (ported from the desktop reference). " +
-            "SQM uses the 0.5 m² billable floor; Value = Total SQM × Rate. Rates auto-fill from Step 4 (surcharge ≥ 4 SQM) and can be overridden per row.",
+        "Step 5 — Glass sizes. One row per line: Glass Ref, W1, H1, W2, H2, Qty, SQM and Total SQM are calculated automatically; " +
+            "enter the Price per SQM by hand — Total Price = Total SQM × Price.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     OutlinedButton(onClick = onOpenOptimizer, modifier = Modifier.fillMaxWidth()) {
@@ -568,25 +548,22 @@ private fun Step5Items(
     }
     sections.forEachIndexed { groupIdx, sec ->
         val groupLineIndexes = lines.mapIndexed { i, l -> i to l }.filter { it.second.groupIndex == groupIdx }
-        val groupValue = groupLineIndexes.sumOf { PricingCalc.lineValue(it.second, sec) }
+        val groupValue = groupLineIndexes.sumOf { ManualPricing.lineValue(it.second) }
         val groupSqm = groupLineIndexes.sumOf {
             LineCalc.metrics(it.second, sec.perimeterFactor).totalSqm
         }
+        val groupQty = groupLineIndexes.sumOf { it.second.qty }
         GlassCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("${sec.name} · ${sec.glassType}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text("Specification ${groupIdx + 1}: ${sec.displaySpecLabel.ifBlank { sec.name }}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        listOf(sec.specLabel, sec.thicknessLabel).filter { it.isNotBlank() }.joinToString(" · "),
+                        "${sec.name} · ${sec.glassType} · $groupQty pcs · ${SqmCalc.fmt3(groupSqm)} SQM",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Text(Money.fmt(groupValue, currency), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             }
-            Text(
-                "Base ${Money.fmtRate(PricingCalc.baseRate(sec))}/sqm · Surcharge ${Money.fmtRate(PricingCalc.surchargeRate(sec))}/sqm · ${SqmCalc.fmt3(groupSqm)} SQM",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             Spacer(Modifier.height(8.dp))
             ImportButton(
                 label = "Import Excel/CSV sizes into ${sec.name}",
@@ -595,7 +572,7 @@ private fun Step5Items(
                     if (res.lines.isEmpty()) onMessage("No valid rows in that $kind file.")
                     else {
                         onImportLines(groupIdx, res.lines)
-                        onMessage("Imported ${res.imported} rows (${res.skipped} skipped). SQM & rates calculated automatically.")
+                        onMessage("Imported ${res.imported} rows (${res.skipped} skipped). SQM calculated automatically — enter Price per row.")
                     }
                 },
                 onMessage = onMessage,
@@ -603,7 +580,7 @@ private fun Step5Items(
         }
         groupLineIndexes.forEach { (lineIdx, line) ->
             LineItemEditor(
-                line = line, section = sec, currency = currency,
+                line = line, showPrice = true, currency = currency,
                 onChange = { onLineChange(lineIdx, it) },
                 onDelete = { onDeleteLine(lineIdx) },
             )
@@ -637,7 +614,7 @@ private fun Step6Charges(
     customs: MutableList<CustomCharge>,
     metrics: proglass.core.PiMetrics,
     currency: String,
-    sections: List<PricingSection>,
+    sections: List<SpecSection>,
     onChargeChange: (Int, ChargeState) -> Unit,
     onCustomChange: (Int, CustomCharge) -> Unit,
     onAddCustom: () -> Unit,
@@ -771,6 +748,9 @@ private fun StepSummary(
     terms: String, onTerms: (String) -> Unit,
     pi: ProformaInvoice,
     errors: List<String>,
+    companyName: String = "",
+    companyLocation: String = "",
+    companyTrn: String = "",
     onSave: () -> Unit,
 ) {
     val totals = PiCalc.totals(pi)
@@ -814,6 +794,21 @@ private fun StepSummary(
         }
     }
 
+    GlassCard {
+        SectionTitle("A4 document preview")
+        Text(
+            "This professional A4 page is exactly what the PDF export prints: letterhead, client/project cards, specification tables, charges, totals, terms and signature lines.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(10.dp))
+        ProformaDocumentPreview(
+            pi = pi,
+            companyName = companyName,
+            companyLocation = companyLocation,
+            companyTrn = companyTrn,
+        )
+    }
+
     if (errors.isNotEmpty()) {
         GlassCard {
             Text("Before saving, please fix:", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
@@ -834,5 +829,403 @@ private fun StepSummary(
         SummaryMoneyRow("GRAND TOTAL", totals.grandTotal, currency, bold = true)
         Spacer(Modifier.height(8.dp))
         Button(onClick = onSave, modifier = Modifier.fillMaxWidth()) { Text("Save Proforma Invoice") }
+    }
+}
+
+// ── On-screen A4 paper preview (mirrors the exported PDF layout) ────────────
+// Reference default theme tokens, shared by the Compose paper and the PDF:
+// accent #0B1F3A, surface #F4F6F8, border #E5E7EB, muted #6B7280.
+
+val DocAccent = Color(0xFF0B1F3A)
+val DocSurface = Color(0xFFF4F6F8)
+val DocSurfaceAlt = Color(0xFFEEF2F8)
+val DocBorder = Color(0xFFE5E7EB)
+val DocMuted = Color(0xFF6B7280)
+val DocSuccess = Color(0xFF047857)
+val DocDanger = Color(0xFFB91C1C)
+val DocWarning = Color(0xFF9A6B00)
+
+@Composable
+fun DocPaperBorder() {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(DocBorder))
+}
+
+@Composable
+fun DocSectionBanner(title: String) {
+    Box(
+        Modifier.fillMaxWidth().background(DocAccent).padding(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        Text(title, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+    }
+}
+
+@Composable
+fun DocInfoCard(title: String, rows: List<Pair<String, String>>) {
+    Column(
+        Modifier.fillMaxWidth().border(1.dp, DocBorder).background(Color.White),
+    ) {
+        Box(Modifier.fillMaxWidth().padding(6.dp).background(DocAccent).padding(horizontal = 8.dp, vertical = 3.dp)) {
+            Text(title, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        }
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            rows.forEach { (label, value) ->
+                Row(Modifier.fillMaxWidth()) {
+                    Text(
+                        label, Modifier.width(118.dp),
+                        style = MaterialTheme.typography.labelSmall, color = DocMuted, maxLines = 2,
+                    )
+                    Text(
+                        value.ifBlank { "—" }, Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 3,
+                    )
+                }
+            }
+        }
+    }
+}
+
+fun docFmtDate(iso: String): String =
+    try {
+        java.time.LocalDate.parse(iso.trim())
+            .format(java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy", java.util.Locale.US))
+    } catch (e: Exception) {
+        if (iso.isBlank()) "—" else iso
+    }
+
+fun docStatusUiColor(status: String): Color = when (status.trim().lowercase()) {
+    "approved" -> DocSuccess
+    "sent" -> DocAccent
+    "rejected" -> DocDanger
+    "expired" -> DocWarning
+    else -> DocMuted
+}
+
+fun docFmtPct(v: Double): String =
+    if (v == v.toLong().toDouble()) v.toLong().toString()
+    else String.format(java.util.Locale.US, "%.2f", v).trimEnd('0').trimEnd('.')
+
+fun docCell(
+    text: String,
+    modifier: Modifier = Modifier,
+    bold: Boolean = false,
+    color: Color = Color.Unspecified,
+    align: androidx.compose.ui.text.style.TextAlign = androidx.compose.ui.text.style.TextAlign.Start,
+) {
+    Text(
+        text, modifier = modifier.padding(horizontal = 3.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.bodySmall,
+        fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+        color = if (color == Color.Unspecified) MaterialTheme.colorScheme.onSurface else color,
+        textAlign = align, maxLines = 2,
+    )
+}
+
+/**
+ * Professional A4-style proforma preview — the same layout as the exported
+ * PDF (letterhead + reference box → client/project cards → spec tables →
+ * grand band → charges panel → financial waterfall → terms → signatures).
+ * [companyName]/[companyLocation]/[companyTrn] come from Settings.
+ */
+@Composable
+fun ProformaDocumentPreview(
+    pi: ProformaInvoice,
+    companyName: String,
+    companyLocation: String,
+    companyTrn: String,
+) {
+    val cur = pi.currency.ifBlank { "AED" }
+    val metrics = PiCalc.metrics(pi)
+    val totals = PiCalc.totals(pi)
+    var grandQty = 0
+    var grandSqm = 0.0
+    var grandValue = 0.0
+
+    Column(
+        Modifier.fillMaxWidth().border(1.dp, DocBorder).background(Color.White).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        // Letterhead row
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                Text(companyName.ifBlank { "ProGlass" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = DocAccent)
+                Text(
+                    "Premium Glass Glazing, High-Yield Manufacturing & Logistics Spec",
+                    style = MaterialTheme.typography.labelSmall, color = DocMuted,
+                )
+                Text(
+                    if (companyLocation.isBlank()) "• www.proglass-automation.com" else "$companyLocation • www.proglass-automation.com",
+                    style = MaterialTheme.typography.labelSmall, color = DocMuted,
+                )
+                Row {
+                    Text("TRN:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = DocMuted)
+                    Spacer(Modifier.width(4.dp))
+                    Text(companyTrn.ifBlank { "—" }, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Column(
+                Modifier.width(168.dp).border(1.dp, Color(0xFFB9C6D8)).background(DocSurface).padding(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("Proforma Invoice", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(4.dp))
+                DocPaperBorder()
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    Text("Ref No:", style = MaterialTheme.typography.labelSmall, color = DocMuted)
+                    Spacer(Modifier.weight(1f))
+                    Text(pi.number.ifBlank { "—" }, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                }
+                Row(Modifier.fillMaxWidth()) {
+                    Text("Date:", style = MaterialTheme.typography.labelSmall, color = DocMuted)
+                    Spacer(Modifier.weight(1f))
+                    Text(docFmtDate(pi.date), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(2.dp).background(DocAccent))
+
+        // Client / project metric cards
+        DocInfoCard(
+            "CLIENT / BILL TO",
+            listOf(
+                "CUSTOMER NAME" to pi.customerName,
+                "TRN/VAT Number:" to "",
+                "ATTENTION NAME" to "",
+                "CONTACT PHONE" to "",
+                "BILLING ADDRESS" to pi.customerLocation,
+                "CLIENT REFERENCE" to pi.inquiryNumber,
+            ),
+        )
+        DocInfoCard(
+            "PROJECT ESTIMATE METRIC",
+            listOf(
+                "PROJECT NAME" to pi.projectName,
+                "PROJECT DESCRIPTION" to pi.projectDescription,
+                "PROJECT REFERENCE" to pi.inquiryNumber,
+                "SITE DELIVERY" to pi.customerLocation,
+                "ASSIGNED SALESMAN" to pi.salesmanName,
+                "VALID UNTIL" to "${try { java.time.LocalDate.parse(pi.date).plusDays(pi.validityDays.toLong()).format(java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy", java.util.Locale.US)) } catch (e: Exception) { docFmtDate(pi.date) }} • ${pi.status}",
+            ),
+        )
+        DocPaperBorder()
+
+        // Spec tables
+        pi.sections.forEachIndexed { gi, sec ->
+            val groupLines = pi.lines.filter { it.isValid && it.groupIndex == gi }
+            val gQty = groupLines.sumOf { it.qty }
+            val gSqm = groupLines.sumOf { SqmCalc.total(it.w1, it.h1, it.qty) }
+            val gVal = groupLines.sumOf { ManualPricing.lineValue(it) }
+            grandQty += gQty; grandSqm += gSqm; grandValue += gVal
+            DocSectionBanner("Specification ${gi + 1}: ${sec.displaySpecLabel.ifBlank { sec.name }}")
+            Column(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().background(DocAccent)) {
+                    docCell("#", Modifier.width(22.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.Center)
+                    docCell("GLASS REF", Modifier.weight(1.5f), bold = true, color = Color.White)
+                    docCell("W1", Modifier.width(30.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
+                    docCell("H1", Modifier.width(30.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
+                    docCell("W2", Modifier.width(30.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
+                    docCell("H2", Modifier.width(30.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
+                    docCell("QTY", Modifier.width(32.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.Center)
+                    docCell("SQM", Modifier.width(44.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
+                    docCell("TOTAL SQM", Modifier.width(56.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
+                    docCell("PRICE", Modifier.width(52.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
+                    docCell("TOTAL", Modifier.width(58.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
+                }
+                if (groupLines.isEmpty()) {
+                    Text(
+                        "No glass lines in this specification yet.",
+                        Modifier.padding(8.dp),
+                        style = MaterialTheme.typography.bodySmall, color = DocMuted,
+                    )
+                }
+                groupLines.forEachIndexed { i, l ->
+                    Row(
+                        Modifier.fillMaxWidth().background(if (i % 2 == 1) DocSurface else Color.White),
+                    ) {
+                        docCell((i + 1).toString(), Modifier.width(22.dp), align = androidx.compose.ui.text.style.TextAlign.Center)
+                        docCell(l.glassRef.ifBlank { "—" }, Modifier.weight(1.5f))
+                        docCell(l.w1.toString(), Modifier.width(30.dp), align = androidx.compose.ui.text.style.TextAlign.End)
+                        docCell(l.h1.toString(), Modifier.width(30.dp), align = androidx.compose.ui.text.style.TextAlign.End)
+                        docCell(l.w2.toString(), Modifier.width(30.dp), align = androidx.compose.ui.text.style.TextAlign.End)
+                        docCell(l.h2.toString(), Modifier.width(30.dp), align = androidx.compose.ui.text.style.TextAlign.End)
+                        docCell(l.qty.toString(), Modifier.width(32.dp), align = androidx.compose.ui.text.style.TextAlign.Center)
+                        docCell(num3(SqmCalc.panel(l.w1, l.h1)), Modifier.width(44.dp), align = androidx.compose.ui.text.style.TextAlign.End)
+                        docCell(num3(SqmCalc.total(l.w1, l.h1, l.qty)), Modifier.width(56.dp), align = androidx.compose.ui.text.style.TextAlign.End)
+                        docCell(num(l.price), Modifier.width(52.dp), align = androidx.compose.ui.text.style.TextAlign.End)
+                        docCell(num(ManualPricing.lineValue(l)), Modifier.width(58.dp), bold = true, align = androidx.compose.ui.text.style.TextAlign.End)
+                    }
+                    DocPaperBorder()
+                }
+                Row(Modifier.fillMaxWidth().background(DocSurface)) {
+                    docCell("SPEC SUB-TOTAL", Modifier.weight(1f), bold = true, color = DocAccent)
+                    docCell(gQty.toString(), Modifier.width(32.dp), bold = true, align = androidx.compose.ui.text.style.TextAlign.Center)
+                    docCell("", Modifier.width(44.dp))
+                    docCell(num3(SqmCalc.round3(gSqm)), Modifier.width(56.dp), bold = true, align = androidx.compose.ui.text.style.TextAlign.End)
+                    docCell("", Modifier.width(52.dp))
+                    docCell(num(Money.round(gVal)), Modifier.width(58.dp), bold = true, color = DocSuccess, align = androidx.compose.ui.text.style.TextAlign.End)
+                }
+            }
+            Spacer(Modifier.height(2.dp))
+        }
+
+        // Grand spec band
+        Row(
+            Modifier.fillMaxWidth().background(DocAccent).padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "GRAND SPEC TOTAL  •  ${pi.sections.size} Specs  •  QTY: $grandQty  •  TOTAL SQM: ${num3(SqmCalc.round3(grandSqm))}",
+                Modifier.weight(1f), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall, maxLines = 2,
+            )
+            Text("VALUE: $cur  ", color = Color(0xFFC5D0DE), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+            Text(num(Money.round(grandValue)), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+        }
+
+        // Other charges panel
+        val chargeRows = mutableListOf<Triple<String, String, String>>()
+        pi.charges.filter { it.enabled }.forEach { c ->
+            val tpl = proglass.model.ChargeTemplates.byKey(c.key)
+            val qty = PiCalc.chargeQty(c, metrics)
+            val qtyLabel = when {
+                c.key == "DELIVERY" -> "1 TRIP"
+                c.key == "WASTAGE" -> "${docFmtPct(c.rate)}%"
+                else -> {
+                    val q = if (qty == qty.toLong().toDouble()) qty.toLong().toString()
+                    else num3(qty).trimEnd('0').trimEnd('.')
+                    "$q ${tpl.unit.name}"
+                }
+            }
+            val rateLabel = if (c.key == "WASTAGE") "—" else num(c.rate)
+            chargeRows += Triple(tpl.name, "$qtyLabel  ·  Rate: $rateLabel", num(PiCalc.chargeAmount(c, metrics)))
+        }
+        pi.customCharges.forEach { c -> chargeRows += Triple(c.name, "1  ·  Rate: ${num(c.amount)}", num(c.amount)) }
+        if (chargeRows.isNotEmpty()) {
+            DocSectionBanner("SUPPLEMENTARY / FABRICATION OTHER CHARGES")
+            Column(Modifier.fillMaxWidth().background(DocSurfaceAlt).border(1.dp, DocBorder).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                chargeRows.forEach { (name, mid, amount) ->
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(mid, style = MaterialTheme.typography.bodySmall, color = DocMuted, maxLines = 1)
+                        Spacer(Modifier.width(8.dp))
+                        Text(amount, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                    }
+                }
+                DocPaperBorder()
+                Row(Modifier.fillMaxWidth()) {
+                    Text("OTHER CHARGES SUBTOTAL", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = DocAccent)
+                    Text("${num(totals.otherCharges)} $cur", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = DocSuccess)
+                }
+            }
+        }
+
+        // Financial waterfall (right-aligned column)
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+            Spacer(Modifier.height(2.dp))
+            DocPaperBorder()
+            Spacer(Modifier.height(4.dp))
+            SummaryTextRow("Glass Materials Total:", "${num(totals.glassValue)} $cur")
+            SummaryTextRow("Other Processing/Delivery Total:", "${num(totals.otherCharges)} $cur")
+            DocPaperBorder()
+            Spacer(Modifier.height(4.dp))
+            SummaryTextRow("Estimated Net Subtotal:", "${num(totals.taxable)} $cur", bold = true)
+            if (totals.discountAmount > 0) {
+                SummaryTextRow("DISCOUNT", "- ${num(totals.discountAmount)} $cur", color = DocDanger)
+            }
+            if (pi.taxPercent > 0) {
+                SummaryTextRow("Standard VAT (${docFmtPct(pi.taxPercent)}%):", "${num(totals.taxAmount)} $cur")
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(
+                Modifier.fillMaxWidth(0.72f).background(DocAccent).padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (pi.taxPercent > 0) "TOTAL EST VALUE (VAT INC):" else "TOTAL EST VALUE:",
+                    Modifier.weight(1f), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                )
+                Text("${num(totals.grandTotal)} $cur", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+
+        // Terms & conditions
+        DocSectionBanner("TERMS & CONDITIONS")
+        Column(Modifier.fillMaxWidth().background(DocSurfaceAlt).border(1.dp, DocBorder).padding(8.dp)) {
+            if (pi.terms.isBlank()) {
+                Text(
+                    "No terms configured. Add clauses in the Terms editor above.",
+                    Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodySmall, color = DocMuted,
+                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            } else {
+                Text(pi.terms, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (pi.notes.isNotBlank()) {
+            Text(pi.notes, style = MaterialTheme.typography.bodySmall, color = DocMuted, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+        }
+
+        // Signature cards
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f).border(1.dp, DocBorder).background(Color.White).padding(8.dp)) {
+                Text("PREPARED BY (ERP AUTHENTICATED)", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.fillMaxWidth().background(DocAccent).padding(horizontal = 6.dp, vertical = 3.dp), maxLines = 1)
+                Spacer(Modifier.height(6.dp))
+                Text(pi.salesmanName.ifBlank { "—" }, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                Row {
+                    Text("Status:", style = MaterialTheme.typography.bodySmall, color = DocMuted)
+                    Spacer(Modifier.width(4.dp))
+                    Text(pi.status.ifBlank { "Draft" }, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = docStatusUiColor(pi.status))
+                }
+            }
+            Column(Modifier.weight(1f).border(1.dp, DocBorder).background(Color.White).padding(8.dp)) {
+                Text("CLIENT APPROVAL SIGN & MOB NUMBER", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.fillMaxWidth().background(DocAccent).padding(horizontal = 6.dp, vertical = 3.dp), maxLines = 1)
+                Spacer(Modifier.height(6.dp))
+                SignRuledLine("Approval Sign:")
+                Spacer(Modifier.height(8.dp))
+                SignRuledLine("Mobile Number:")
+                Spacer(Modifier.height(4.dp))
+                Text("Authorized Name & Stamp", style = MaterialTheme.typography.labelSmall, color = DocMuted, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+            }
+        }
+
+        // Footer strip (matches PDF footer)
+        DocPaperBorder()
+        Row(Modifier.fillMaxWidth()) {
+            Text(
+                listOfNotNull(pi.number.ifBlank { null }, "Printed ${java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.US).format(java.util.Date())}").joinToString("  ·  "),
+                Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = DocMuted, maxLines = 1,
+            )
+            Text("Page 1", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = DocMuted)
+        }
+    }
+}
+
+@Composable
+fun SummaryTextRow(label: String, value: String, bold: Boolean = false, color: Color = Color.Unspecified) {
+    Row(Modifier.fillMaxWidth(0.72f).padding(vertical = 1.dp)) {
+        Text(
+            label, Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold,
+            color = if (color == Color.Unspecified) MaterialTheme.colorScheme.onSurface else color,
+            maxLines = 1,
+        )
+        Text(
+            value,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = if (color == Color.Unspecified) MaterialTheme.colorScheme.onSurface else color,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+fun SignRuledLine(label: String) {
+    Row(verticalAlignment = Alignment.Bottom) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = DocMuted)
+        Spacer(Modifier.width(6.dp))
+        Box(Modifier.weight(1f).height(1.dp).background(Color(0xFFB9C6D8)))
     }
 }

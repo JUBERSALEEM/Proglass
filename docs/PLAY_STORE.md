@@ -50,7 +50,7 @@ The in-app Terms & Privacy texts and the files in `docs/` are identical in subst
 - **Phone screenshots:** 1080×1920 recommended, at least 4:
   1. Home dashboard (stats + modules)
   2. Inquiry editor with glass lines & SQM totals
-  3. Proforma wizard — Step 4 pricing / Step 5 items / Step 6 charges
+  3. Proforma wizard — Step 4 spec generator / Step 5 items (manual Price) / Step 6 charges
   4. Cutting optimization sheet preview + utilisation
 
 Suggested short description:

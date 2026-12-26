@@ -1,5 +1,10 @@
 package proglass.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -53,6 +58,7 @@ import proglass.core.XlsxIo
 import proglass.core.inquiryExportRows
 import proglass.core.inquiryPdfBytes
 import proglass.core.todayStr
+import proglass.core.num3
 import proglass.model.GlassLine
 import proglass.model.Inquiry
 import proglass.model.InquiryStatuses
@@ -338,6 +344,34 @@ fun InquiryEditorScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Convert to Proforma Invoice") }
 
+            // Professional A4-style document preview (mirrors the exported PDF).
+            GlassCard {
+                SectionTitle("Document preview — scope of supply")
+                Text(
+                    "Exactly as printed on the A4 PDF: letterhead, specification table, totals and signatures. No prices on an inquiry.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                InquiryDocumentPreview(
+                    companyName = store.companyName,
+                    companyLocation = store.companyLocation,
+                    companyTrn = store.companyTrn,
+                    reference = reference,
+                    number = number.ifBlank { "—" },
+                    receivedAt = receivedAt,
+                    customer = customer,
+                    location = location,
+                    project = project,
+                    description = description,
+                    salesman = salesman,
+                    preparedBy = preparedBy,
+                    status = status,
+                    priority = priority,
+                    lines = lines.toList(),
+                    convertedPi = original?.convertedPiNumber.orEmpty(),
+                )
+            }
+
             GlassCard {
                 SectionTitle("Export inquiry")
                 Text(
@@ -351,7 +385,7 @@ fun InquiryEditorScreen(
                     baseName = number.ifBlank { "Inquiry" },
                     xlsx = { XlsxIo.write(listOf(XlsxIo.Sheet("Inquiry", rows))) },
                     csv = { rows },
-                    pdf = { inquiryPdfBytes(snap) },
+                    pdf = { inquiryPdfBytes(snap, store.companyName, store.companyLocation, store.companyTrn) },
                 )
                 Text(
                     "Tip: reuse the Excel export as an import template — SQM columns are ignored on import and recalculated.",
@@ -375,5 +409,180 @@ fun InquiryEditorScreen(
                 }
             },
         )
+    }
+}
+
+
+@Composable
+fun InquiryDocumentPreview(
+    companyName: String,
+    companyLocation: String,
+    companyTrn: String,
+    reference: String,
+    number: String,
+    receivedAt: String,
+    customer: String,
+    location: String,
+    project: String,
+    description: String,
+    salesman: String,
+    preparedBy: String,
+    status: String,
+    priority: String,
+    lines: List<GlassLine>,
+    convertedPi: String,
+) {
+    val valid = lines.filter { it.isValid }
+    val (totalS1, _, totalPieces) = PiCalc.inquirySqm(lines)
+    Column(
+        Modifier.fillMaxWidth().border(1.dp, DocBorder).background(Color.White).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                Text(companyName.ifBlank { "ProGlass" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = DocAccent)
+                Text(
+                    "Premium Glass Glazing, High-Yield Manufacturing & Logistics Spec",
+                    style = MaterialTheme.typography.labelSmall, color = DocMuted,
+                )
+                Text(if (companyLocation.isBlank()) "• www.proglass-automation.com" else "$companyLocation • www.proglass-automation.com", style = MaterialTheme.typography.labelSmall, color = DocMuted)
+                Row {
+                    Text("TRN:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = DocMuted)
+                    Spacer(Modifier.width(4.dp))
+                    Text(companyTrn.ifBlank { "—" }, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Column(
+                Modifier.width(168.dp).border(1.dp, Color(0xFFB9C6D8)).background(DocSurface).padding(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("Inquiry", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(4.dp))
+                DocPaperBorder()
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    Text("Ref No:", style = MaterialTheme.typography.labelSmall, color = DocMuted)
+                    Spacer(Modifier.weight(1f))
+                    Text(number.ifBlank { "—" }, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                }
+                Row(Modifier.fillMaxWidth()) {
+                    Text("Date:", style = MaterialTheme.typography.labelSmall, color = DocMuted)
+                    Spacer(Modifier.weight(1f))
+                    Text(docFmtDate(receivedAt), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(2.dp).background(DocAccent))
+
+        DocInfoCard(
+            "CLIENT / BILL TO",
+            listOf(
+                "CUSTOMER NAME" to customer,
+                "CUSTOMER LOCATION" to location,
+                "PREPARED BY" to preparedBy,
+                "REFERENCE" to reference,
+            ),
+        )
+        DocInfoCard(
+            "PROJECT ESTIMATE METRIC",
+            listOf(
+                "PROJECT NAME" to project,
+                "PROJECT DESCRIPTION" to description,
+                "ASSIGNED SALESMAN" to salesman,
+                "RECEIVED" to docFmtDate(receivedAt),
+                "STATUS" to "$status • $priority",
+            ),
+        )
+        DocPaperBorder()
+
+        DocSectionBanner("Specification 1: ${project.ifBlank { "Scope of Supply" }}")
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().background(DocAccent)) {
+                docCell("#", Modifier.width(22.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.Center)
+                docCell("GLASS REF", Modifier.weight(1.5f), bold = true, color = Color.White)
+                docCell("W1", Modifier.width(34.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
+                docCell("H1", Modifier.width(34.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
+                docCell("W2", Modifier.width(34.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
+                docCell("H2", Modifier.width(34.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
+                docCell("QTY", Modifier.width(36.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.Center)
+                docCell("SQM", Modifier.width(52.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
+                docCell("TOTAL SQM", Modifier.width(64.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
+            }
+            if (valid.isEmpty()) {
+                Text(
+                    "No glass lines in this inquiry yet.",
+                    Modifier.padding(8.dp),
+                    style = MaterialTheme.typography.bodySmall, color = DocMuted,
+                )
+            }
+            valid.forEachIndexed { i, l ->
+                Row(Modifier.fillMaxWidth().background(if (i % 2 == 1) DocSurface else Color.White)) {
+                    docCell((i + 1).toString(), Modifier.width(22.dp), align = androidx.compose.ui.text.style.TextAlign.Center)
+                    docCell(l.glassRef.ifBlank { "—" }, Modifier.weight(1.5f))
+                    docCell(l.w1.toString(), Modifier.width(34.dp), align = androidx.compose.ui.text.style.TextAlign.End)
+                    docCell(l.h1.toString(), Modifier.width(34.dp), align = androidx.compose.ui.text.style.TextAlign.End)
+                    docCell(l.w2.toString(), Modifier.width(34.dp), align = androidx.compose.ui.text.style.TextAlign.End)
+                    docCell(l.h2.toString(), Modifier.width(34.dp), align = androidx.compose.ui.text.style.TextAlign.End)
+                    docCell(l.qty.toString(), Modifier.width(36.dp), align = androidx.compose.ui.text.style.TextAlign.Center)
+                    docCell(num3(SqmCalc.panel(l.w1, l.h1)), Modifier.width(52.dp), align = androidx.compose.ui.text.style.TextAlign.End)
+                    docCell(num3(SqmCalc.total(l.w1, l.h1, l.qty)), Modifier.width(64.dp), bold = true, align = androidx.compose.ui.text.style.TextAlign.End)
+                }
+                DocPaperBorder()
+            }
+            Row(Modifier.fillMaxWidth().background(DocSurface)) {
+                docCell("SPEC SUB-TOTAL", Modifier.weight(1f), bold = true, color = DocAccent)
+                docCell(totalPieces.toString(), Modifier.width(36.dp), bold = true, align = androidx.compose.ui.text.style.TextAlign.Center)
+                docCell("", Modifier.width(52.dp))
+                docCell(num3(totalS1), Modifier.width(64.dp), bold = true, align = androidx.compose.ui.text.style.TextAlign.End)
+            }
+        }
+
+        Row(
+            Modifier.fillMaxWidth().background(DocAccent).padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "TOTAL SCOPE   •   QTY: $totalPieces   •   TOTAL SQM: ${num3(totalS1)}",
+                Modifier.weight(1f), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+            )
+        }
+
+        if (convertedPi.isNotBlank()) {
+            Text("Converted to proforma $convertedPi", style = MaterialTheme.typography.bodySmall, color = DocMuted, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+        }
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f).border(1.dp, DocBorder).background(Color.White).padding(8.dp)) {
+                Text("PREPARED BY (ERP AUTHENTICATED)", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.fillMaxWidth().background(DocAccent).padding(horizontal = 6.dp, vertical = 3.dp), maxLines = 1)
+                Spacer(Modifier.height(6.dp))
+                Text(preparedBy.ifBlank { "—" }, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                if (salesman.isNotBlank()) {
+                    Text("Salesman: $salesman", style = MaterialTheme.typography.bodySmall, color = DocMuted)
+                }
+                Row {
+                    Text("Status:", style = MaterialTheme.typography.bodySmall, color = DocMuted)
+                    Spacer(Modifier.width(4.dp))
+                    Text(status.ifBlank { "Received" }, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = docStatusUiColor(status))
+                }
+            }
+            Column(Modifier.weight(1f).border(1.dp, DocBorder).background(Color.White).padding(8.dp)) {
+                Text("CLIENT APPROVAL SIGN & MOB NUMBER", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.fillMaxWidth().background(DocAccent).padding(horizontal = 6.dp, vertical = 3.dp), maxLines = 1)
+                Spacer(Modifier.height(6.dp))
+                SignRuledLine("Approval Sign:")
+                Spacer(Modifier.height(8.dp))
+                SignRuledLine("Mobile Number:")
+                Spacer(Modifier.height(4.dp))
+                Text("Authorized Name & Stamp", style = MaterialTheme.typography.labelSmall, color = DocMuted, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+            }
+        }
+
+        DocPaperBorder()
+        Row(Modifier.fillMaxWidth()) {
+            Text(
+                listOfNotNull(number.ifBlank { null }, "Printed ${java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.US).format(java.util.Date())}").joinToString("  ·  "),
+                Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = DocMuted, maxLines = 1,
+            )
+            Text("Page 1", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = DocMuted)
+        }
     }
 }

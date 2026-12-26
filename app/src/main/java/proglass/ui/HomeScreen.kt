@@ -117,7 +117,7 @@ fun HomeScreen(
             ModuleCard(
                 icon = Icons.Filled.Description, tint = Brand.NavyLight,
                 title = "Proforma Invoice",
-                subtitle = "Step 4 pricing estimator → Step 5 dimension grid → Step 6 other charges, with Excel / CSV / PDF export and share.",
+                subtitle = "Step 4 spec generator → Step 5 single-row grid (manual Price) → Step 6 other charges. Professional A4 PDF with Excel / CSV export and share.",
                 onClick = onOpenProformas,
             )
             ModuleCard(

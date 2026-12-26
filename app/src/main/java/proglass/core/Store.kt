@@ -9,7 +9,7 @@ import proglass.model.CustomCharge
 import proglass.model.GlassLine
 import proglass.model.GlassTypes
 import proglass.model.Inquiry
-import proglass.model.PricingSection
+import proglass.model.SpecSection
 import proglass.model.ProformaInvoice
 import proglass.model.StockSheet
 import proglass.model.newId
@@ -47,6 +47,13 @@ class AppStore(context: Context) {
         private set
     var termsAccepted by mutableStateOf(false)
         private set
+    // Company letterhead shown on A4 documents (blank = "ProGlass" fallback).
+    var companyName by mutableStateOf("")
+        private set
+    var companyLocation by mutableStateOf("")
+        private set
+    var companyTrn by mutableStateOf("")
+        private set
     var loaded by mutableStateOf(false)
         private set
 
@@ -61,6 +68,9 @@ class AppStore(context: Context) {
                     currency = root.optString("currency", "AED").ifBlank { "AED" }
                     defaultTaxPercent = root.optDouble("defaultTaxPercent", 5.0)
                     termsAccepted = root.optBoolean("termsAccepted", false)
+                    companyName = root.optString("companyName")
+                    companyLocation = root.optString("companyLocation")
+                    companyTrn = root.optString("companyTrn")
                     inquiries = parseInquiries(root.optJSONArray("inquiries"))
                     proformas = parseProformas(root.optJSONArray("proformas"))
                     stocks = parseStocks(root.optJSONArray("stocks"))
@@ -81,6 +91,9 @@ class AppStore(context: Context) {
         currency = "AED"
         defaultTaxPercent = 5.0
         termsAccepted = false
+        companyName = ""
+        companyLocation = ""
+        companyTrn = ""
     }
 
     fun defaultStocks(): List<StockSheet> = listOf(
@@ -146,8 +159,8 @@ class AppStore(context: Context) {
             currency = currency,
             taxPercent = defaultTaxPercent,
             notes = inquiry.notes,
-            sections = listOf(PricingSection(name = "Spec 1")),
-            lines = inquiry.lines.map { it.copy(id = newId(), groupIndex = 0, rateOverride = null) },
+            sections = listOf(SpecSection(name = "Spec 1")),
+            lines = inquiry.lines.map { it.copy(id = newId(), groupIndex = 0, price = 0.0) },
             inquiryId = inquiry.id,
             inquiryNumber = inquiry.number,
         )
@@ -224,6 +237,13 @@ class AppStore(context: Context) {
         persist()
     }
 
+    suspend fun setCompany(name: String, location: String, trn: String) {
+        companyName = name.trim()
+        companyLocation = location.trim()
+        companyTrn = trn.trim()
+        persist()
+    }
+
     // ── Persistence ──────────────────────────────────────────────────────────
     private suspend fun persist() = withContext(Dispatchers.IO) { persistLocked() }
 
@@ -233,6 +253,9 @@ class AppStore(context: Context) {
         root.put("currency", currency)
         root.put("defaultTaxPercent", defaultTaxPercent)
         root.put("termsAccepted", termsAccepted)
+        root.put("companyName", companyName)
+        root.put("companyLocation", companyLocation)
+        root.put("companyTrn", companyTrn)
         root.put("inquiries", inquiriesJson(inquiries))
         root.put("proformas", proformasJson(proformas))
         root.put("stocks", stocksJson(stocks))
@@ -252,7 +275,7 @@ class AppStore(context: Context) {
                     put("id", l.id); put("glassRef", l.glassRef)
                     put("w1", l.w1); put("h1", l.h1); put("w2", l.w2); put("h2", l.h2)
                     put("qty", l.qty); put("groupIndex", l.groupIndex); put("sort", l.sort)
-                    if (l.rateOverride != null) put("rateOverride", l.rateOverride)
+                    if (l.price > 0) put("price", l.price)
                 })
             }
         }
@@ -272,18 +295,14 @@ class AppStore(context: Context) {
             }
         }
 
-        fun sectionsJson(list: List<PricingSection>): JSONArray = JSONArray().also { arr ->
+        fun sectionsJson(list: List<SpecSection>): JSONArray = JSONArray().also { arr ->
             list.forEach { s ->
                 arr.put(JSONObject().apply {
                     put("id", s.id); put("name", s.name); put("specLabel", s.specLabel)
-                    put("glassType", s.glassType); put("thicknessLabel", s.thicknessLabel)
-                    put("price1", s.price1); put("price2", s.price2); put("price3", s.price3)
-                    put("cuttingCost", s.cuttingCost); put("temperingCost", s.temperingCost)
-                    put("spacerPrice", s.spacerPrice); put("pvbRate", s.pvbRate)
-                    put("interlayerPrice", s.interlayerPrice); put("yieldFactor", s.yieldFactor)
-                    put("marginPercent", s.marginPercent); put("surchargePercent", s.surchargePercent)
+                    put("glassType", s.glassType)
+                    put("pane1Build", s.pane1Build); put("pane2Build", s.pane2Build)
+                    put("spacer", s.spacer); put("interlayer", s.interlayer)
                     put("perimeterFactor", s.perimeterFactor)
-                    if (s.manualBaseRate != null) put("manualBaseRate", s.manualBaseRate)
                 })
             }
         }
@@ -344,7 +363,7 @@ class AppStore(context: Context) {
                     w1 = o.optInt("w1"), h1 = o.optInt("h1"), w2 = o.optInt("w2"), h2 = o.optInt("h2"),
                     qty = o.optInt("qty", 1).let { if (it <= 0) 1 else it },
                     groupIndex = o.optInt("groupIndex"),
-                    rateOverride = if (o.has("rateOverride")) o.optDouble("rateOverride") else null,
+                    price = if (o.has("price")) o.optDouble("price", 0.0) else o.optDouble("rateOverride", 0.0),
                     sort = o.optInt("sort", i),
                 )
             }.sortedBy { it.sort }
@@ -375,29 +394,21 @@ class AppStore(context: Context) {
             }
         }
 
-        fun parseSections(arr: JSONArray?): List<PricingSection> {
-            if (arr == null || arr.length() == 0) return listOf(PricingSection())
+        fun parseSections(arr: JSONArray?): List<SpecSection> {
+            if (arr == null || arr.length() == 0) return listOf(SpecSection())
             return (0 until arr.length()).map { i ->
                 val o = arr.optJSONObject(i) ?: JSONObject()
                 val gt = o.optString("glassType", GlassTypes.SGU)
-                PricingSection(
+                SpecSection(
                     id = o.optString("id").ifBlank { newId() },
                     name = o.optString("name", "Spec ${i + 1}"),
                     specLabel = o.optString("specLabel"),
                     glassType = if (gt in GlassTypes.ALL) gt else GlassTypes.SGU,
-                    thicknessLabel = o.optString("thicknessLabel", "6mm Clear"),
-                    price1 = o.optDouble("price1", 46.0), price2 = o.optDouble("price2", 46.0),
-                    price3 = o.optDouble("price3", 25.0),
-                    cuttingCost = o.optDouble("cuttingCost", 15.0),
-                    temperingCost = o.optDouble("temperingCost", 25.0),
-                    spacerPrice = o.optDouble("spacerPrice", 45.0),
-                    pvbRate = o.optDouble("pvbRate", 80.0),
-                    interlayerPrice = o.optDouble("interlayerPrice", 30.0),
-                    yieldFactor = o.optDouble("yieldFactor", 0.85),
-                    marginPercent = o.optDouble("marginPercent", 15.0),
-                    surchargePercent = o.optDouble("surchargePercent", 10.0),
+                    pane1Build = o.optString("pane1Build", o.optString("thicknessLabel", "6mm Clear FT")),
+                    pane2Build = o.optString("pane2Build", "6mm Clear FT"),
+                    spacer = o.optString("spacer", "12mm ASP"),
+                    interlayer = o.optString("interlayer", "PVB"),
                     perimeterFactor = o.optInt("perimeterFactor", 2).let { if (it <= 0) 2 else it },
-                    manualBaseRate = if (o.has("manualBaseRate")) o.optDouble("manualBaseRate") else null,
                 )
             }
         }

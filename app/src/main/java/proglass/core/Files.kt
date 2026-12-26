@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
@@ -18,6 +19,8 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -409,15 +412,14 @@ fun inquiryExportRows(inq: Inquiry): List<List<Any?>> {
 
 fun proformaLinesRows(pi: ProformaInvoice): List<List<Any?>> {
     val rows = mutableListOf<List<Any?>>(
-        listOf("S.No", "Spec Group", "GlassRef", "W1", "H1", "W2", "H2", "Qty", "SQM", "Total SQM", "SQM2", "Total SQM2", "Rate", "Value")
+        listOf("S.No", "Spec Group", "GlassRef", "W1", "H1", "W2", "H2", "Qty", "SQM", "Total SQM", "Price", "Total Price")
     )
     pi.lines.filter { it.isValid }.forEachIndexed { i, l ->
         val sec = PiCalc.sectionOf(pi, l.groupIndex)
         val m = LineCalc.metrics(l, sec.perimeterFactor)
         rows += listOf(
             i + 1, sec.name, l.glassRef, l.w1, l.h1, l.w2, l.h2, l.qty,
-            m.sqm1, m.totalSqm, m.sqm2, m.totalSqm2,
-            PricingCalc.effectiveRate(l, sec), PricingCalc.lineValue(l, sec),
+            m.sqm1, m.totalSqm, l.price, ManualPricing.lineValue(l),
         )
     }
     return rows
@@ -426,13 +428,12 @@ fun proformaLinesRows(pi: ProformaInvoice): List<List<Any?>> {
 fun proformaSummaryRows(pi: ProformaInvoice): List<List<Any?>> {
     val t = PiCalc.totals(pi)
     return listOf(
-        listOf("Glass / fabrication value", t.glassValue),
-        listOf("Other charges (Step 6)", t.otherCharges),
-        listOf("Subtotal", t.subtotal),
-        listOf("Discount (${pi.discountPercent}%)", -t.discountAmount),
-        listOf("Taxable amount", t.taxable),
-        listOf("Tax ${pi.currency} (${pi.taxPercent}%)", t.taxAmount),
-        listOf("GRAND TOTAL (${pi.currency})", t.grandTotal),
+        listOf("Glass Materials Total", t.glassValue),
+        listOf("Other Processing/Delivery Total", t.otherCharges),
+        listOf("Estimated Net Subtotal", t.taxable),
+        listOf("Discount", -t.discountAmount),
+        listOf("Standard VAT (${pi.taxPercent}%)", t.taxAmount),
+        listOf("Total Est Value (VAT Inc)", t.grandTotal),
     )
 }
 
@@ -506,241 +507,835 @@ fun copyToUri(context: Context, uri: Uri, file: File): Boolean = runCatching {
     true
 }.getOrDefault(false)
 
-// ── PDF export (android.graphics.pdf.PdfDocument) ───────────────────────────
+// ── PDF export — professional A4 document layout ────────────────────────────
+// Pattern ported deeply from the reference desktop PDF layouts (the five
+// *PdfLayout implementations share the PdfChrome/PdfTheme system; the
+// Proforma document itself is rendered by PiPreviewParityRenderer, the
+// WYSIWYG Step-7 paper). Reproduced here with the platform PdfDocument:
+//   letterhead (company identity + bordered reference box + accent rule)
+//   → CLIENT / BILL TO + PROJECT ESTIMATE METRIC cards
+//   → per-spec accent banner + themed table header (zebra rows) + SPEC
+//     SUB-TOTAL row aligned under QTY / TOTAL SQM / VALUE
+//   → GRAND SPEC TOTAL accent band
+//   → SUPPLEMENTARY / FABRICATION OTHER CHARGES panel + subtotal
+//   → right-aligned financial waterfall ending in the accent grand-total bar
+//   → TERMS & CONDITIONS panel → disclaimer → signature cards
+//   → footer: "{ref} · Printed {date}        Page n / total" (two-pass).
+// Theme tokens = reference default PdfTheme: accent/table-header #0B1F3A,
+// surface #F4F6F8, border #E5E7EB, muted #6B7280, success #047857,
+// danger #B91C1C. Page: A4 portrait, 15 mm margins.
 
-class PdfBuilder(private val title: String, private val subtitleLines: List<String>) {
+data class PdfChargeRow(val name: String, val qtyLabel: String, val rateLabel: String, val amountText: String)
+
+class PdfBuilder(
+    private val docTitle: String,
+    private val docId: String,
+    private val companyName: String,
+    private val totalPagesKnown: Int = 0,
+) {
+    enum class Align { LEFT, CENTER, RIGHT }
+    data class Cell(val text: String, val align: Align = Align.LEFT, val bold: Boolean = false, val color: Int = 0)
+
     private val document = PdfDocument()
-    private val pageWidth = 595 // A4 portrait at 72pt
-    private val pageHeight = 842
-    private val margin = 36f
-    private var pageNumber = 1
+    private val pageWidth = 595f
+    private val pageHeight = 842f
+    private val margin = 42f
+    private val contentWidth = pageWidth - 2 * margin
+    private val bottomLimit = pageHeight - margin - 34f
+
+    private val ACCENT = Color.parseColor("#0B1F3A")
+    private val ACCENT_SOFT = Color.parseColor("#C5D0DE")
+    private val TEXT_C = Color.parseColor("#111827")
+    private val MUTED = Color.parseColor("#6B7280")
+    private val BORDER = Color.parseColor("#E5E7EB")
+    private val BORDER_STRONG = Color.parseColor("#B9C6D8")
+    private val SURFACE = Color.parseColor("#F4F6F8")
+    private val SURFACE_ALT = Color.parseColor("#EEF2F8")
+    private val SUCCESS = Color.parseColor("#047857")
+    private val DANGER = Color.parseColor("#B91C1C")
+
     private var page: PdfDocument.Page? = null
     private var canvas: android.graphics.Canvas? = null
-    private var y = 0f
+    private var y = margin
+    private var currentPage = 0
+    var pagesStarted = 0
+        private set
 
-    private val navy = Color.rgb(11, 34, 57)
-    private val teal = Color.rgb(25, 184, 166)
-    private val ink = Color.rgb(24, 32, 40)
-    private val grey = Color.rgb(240, 244, 248)
+    private fun paint(size: Float, color: Int, bold: Boolean = false, italic: Boolean = false): Paint {
+        val style = when {
+            bold && italic -> Typeface.BOLD_ITALIC
+            bold -> Typeface.BOLD
+            italic -> Typeface.ITALIC
+            else -> Typeface.NORMAL
+        }
+        return Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            textSize = size
+            typeface = Typeface.create(Typeface.SANS_SERIF, style)
+        }
+    }
 
-    private fun newPage() {
+    private fun ready(): android.graphics.Canvas {
+        if (page == null) newPage(true)
+        return canvas!!
+    }
+
+    private fun fillRectF(c: android.graphics.Canvas, l: Float, t: Float, r: Float, b: Float, color: Int) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+        c.drawRect(RectF(l, t, r, b), p)
+    }
+
+    private fun strokeRectF(c: android.graphics.Canvas, l: Float, t: Float, r: Float, b: Float, color: Int, w: Float = 1f) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.STROKE
+            strokeWidth = w
+        }
+        c.drawRect(RectF(l, t, r, b), p)
+    }
+
+    private fun alignedX(text: String, p: Paint, align: Align, x: Float, width: Float): Float = when (align) {
+        Align.LEFT -> x
+        Align.CENTER -> x + (width - p.measureText(text)) / 2f
+        Align.RIGHT -> x + width - p.measureText(text)
+    }
+
+    private fun truncate(text: String, p: Paint, maxW: Float): String {
+        if (maxW <= 0f || p.measureText(text) <= maxW) return text
+        var end = text.length
+        while (end > 1 && p.measureText(text.take(end - 1) + "…") > maxW) end--
+        return text.take(end - 1) + "…"
+    }
+
+    private fun wrapLines(text: String, p: Paint, maxW: Float): List<String> {
+        if (text.isBlank()) return listOf("")
+        val out = mutableListOf<String>()
+        var rest = text
+        var guard = 0
+        while (rest.isNotEmpty() && guard++ < 40) {
+            val count = p.breakText(rest, true, maxW, null)
+            if (count <= 0) { out += rest.take(1); rest = rest.drop(1).trimStart(); continue }
+            val line = rest.substring(0, count)
+            out += line
+            rest = rest.substring(count).trimStart()
+        }
+        return out
+    }
+
+    private fun newPage(first: Boolean) {
         page?.let { document.finishPage(it) }
-        val info = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+        currentPage++
+        pagesStarted++
+        val info = PdfDocument.PageInfo.Builder(pageWidth.toInt(), pageHeight.toInt(), currentPage).create()
         page = document.startPage(info)
         canvas = page!!.canvas
+        drawFooter()
         y = margin
-        val band = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = navy }
-        canvas!!.drawRect(0f, 0f, pageWidth.toFloat(), 64f, band)
-        val accent = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = teal }
-        canvas!!.drawRect(0f, 64f, pageWidth.toFloat(), 67f, accent)
-        canvas!!.drawText("ProGlass", margin, 40f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE; textSize = 20f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        })
-        y = 92f
-        pageNumber++
+        if (!first) continuationStrip()
+    }
+
+    private fun drawFooter() {
+        val c = canvas!!
+        val lineY = pageHeight - margin - 22f
+        fillRectF(c, margin, lineY, pageWidth - margin, lineY + 1.4f, ACCENT)
+        val printed = java.text.SimpleDateFormat("dd MMM yyyy HH:mm", Locale.US).format(java.util.Date())
+        val left = listOfNotNull(docId.ifBlank { null }, "Printed $printed").joinToString("  ·  ")
+        val p = paint(7f, MUTED)
+        c.drawText(truncate(left, p, 340f), margin, lineY + 12f, p)
+        val right = if (totalPagesKnown > 0) "Page $currentPage / $totalPagesKnown" else "Page $currentPage"
+        val rp = paint(7f, MUTED, bold = true)
+        c.drawText(right, pageWidth - margin - rp.measureText(right), lineY + 12f, rp)
+    }
+
+    private fun continuationStrip() {
+        val c = canvas!!
+        val lp = paint(9f, ACCENT, bold = true)
+        c.drawText(truncate(companyName, lp, 300f), margin, y + 2f, lp)
+        val right = listOfNotNull(docTitle, docId.ifBlank { null }).joinToString("  ·  ")
+        val rp = paint(8.5f, MUTED)
+        c.drawText(right, pageWidth - margin - rp.measureText(right), y + 2f, rp)
+        fillRectF(c, margin, y + 8f, pageWidth - margin, y + 8f + 0.75f, BORDER)
+        y += 22f
+    }
+
+    private fun ensureSpace(h: Float) {
+        ready()
+        if (y + h > bottomLimit) newPage(false)
+    }
+
+    fun spacer(h: Float) { ready(); y += h }
+
+    fun hairline() {
+        ready(); ensureSpace(10f)
+        fillRectF(canvas!!, margin, y, margin + contentWidth, y + 0.9f, BORDER)
+        y += 9f
+    }
+
+    fun text(text: String, size: Float = 9f, color: Int = TEXT_C, bold: Boolean = false, italic: Boolean = false, align: Align = Align.LEFT) {
+        val c = ready(); ensureSpace(size + 7f)
+        val p = paint(size, color, bold, italic)
+        val t = truncate(text, p, contentWidth)
+        c.drawText(t, alignedX(t, p, align, margin, contentWidth), y, p)
+        y += size + 5f
+    }
+
+    fun paragraph(text: String, size: Float = 9f, color: Int = TEXT_C, italic: Boolean = false) {
+        val c = ready()
+        val p = paint(size, color, italic = italic)
+        val lh = size + 3.5f
+        for (line in wrapLines(text, p, contentWidth)) {
+            ensureSpace(lh)
+            c.drawText(line, margin, y, p)
+            y += lh
+        }
+        y += 2f
+    }
+
+    /** Accent section banner (Specification N / OTHER CHARGES / TERMS …). */
+    fun banner(text: String) {
+        val c = ready(); ensureSpace(27f)
+        fillRectF(c, margin, y - 11f, margin + contentWidth, y + 7f, ACCENT)
+        val p = paint(10f, Color.WHITE, bold = true)
+        c.drawText(truncate(text, p, contentWidth - 20f), margin + 10f, y + 2f, p)
+        y += 26f
+    }
+
+    fun bannerBottomOffset(): Float = 19f // banner() advances y by 26; rect bottom is at y-19 from new y
+
+    /** Page-1 letterhead: company identity left, bordered reference box right, accent rule below. */
+    fun letterhead(companyLocation: String, companyTrn: String, dateText: String) {
+        val c = ready(); ensureSpace(86f)
+        val startY = y
+        var ly = y + 6f
+        val nameP = paint(15f, ACCENT, bold = true)
+        c.drawText(truncate(companyName.ifBlank { "ProGlass" }, nameP, 330f), margin, ly, nameP)
+        ly += 15f
+        val tagP = paint(8.5f, MUTED)
+        c.drawText(truncate("Premium Glass Glazing, High-Yield Manufacturing & Logistics Spec", tagP, 330f), margin, ly, tagP)
+        ly += 12f
+        val locLine = if (companyLocation.isBlank()) "• www.proglass-automation.com" else "$companyLocation • www.proglass-automation.com"
+        c.drawText(truncate(locLine, tagP, 330f), margin, ly, tagP)
+        ly += 12f
+        val trnLabel = paint(8.5f, MUTED, bold = true)
+        c.drawText("TRN:", margin, ly, trnLabel)
+        val trnVal = paint(8.5f, TEXT_C, bold = true)
+        val trnText = companyTrn.ifBlank { "—" }
+        c.drawText(truncate(trnText, trnVal, 290f), margin + 34f, ly, trnVal)
+        ly += 6f
+
+        // Reference box (right)
+        val boxW = 176f
+        val boxX = margin + contentWidth - boxW
+        val boxTop = startY - 8f
+        val boxH = 60f
+        fillRectF(c, boxX, boxTop, boxX + boxW, boxTop + boxH, SURFACE)
+        strokeRectF(c, boxX, boxTop, boxX + boxW, boxTop + boxH, BORDER_STRONG, 1f)
+        val titleP = paint(10.5f, TEXT_C, bold = true)
+        val title = truncate(docTitle, titleP, boxW - 16f)
+        c.drawText(title, boxX + (boxW - titleP.measureText(title)) / 2f, boxTop + 16f, titleP)
+        fillRectF(c, boxX + 10f, boxTop + 22f, boxX + boxW - 10f, boxTop + 22f + 0.75f, BORDER_STRONG)
+        val lblP = paint(8f, MUTED)
+        val valP = paint(9f, TEXT_C, bold = true)
+        c.drawText("Ref No:", boxX + 12f, boxTop + 36f, lblP)
+        c.drawText(truncate(docId.ifBlank { "—" }, valP, boxW - 76f), boxX + 62f, boxTop + 36f, valP)
+        c.drawText("Date:", boxX + 12f, boxTop + 50f, lblP)
+        c.drawText(truncate(dateText.ifBlank { "—" }, valP, boxW - 76f), boxX + 62f, boxTop + 50f, valP)
+
+        y = maxOf(ly, boxTop + boxH) + 8f
+        fillRectF(c, margin, y, margin + contentWidth, y + 2f, ACCENT)
+        y += 12f
+    }
+
+    /** Two bordered cards with inset accent title banners (CLIENT / PROJECT). */
+    fun infoCards(leftTitle: String, leftRows: List<Pair<String, String>>, rightTitle: String, rightRows: List<Pair<String, String>>) {
+        val c = ready()
+        val gap = 12f
+        val cardW = (contentWidth - gap) / 2f
+        val pad = 8f
+        val labelW = 104f
+        val valP = paint(8.5f, TEXT_C, bold = true)
+        fun cardHeight(rows: List<Pair<String, String>>): Float {
+            var h = 32f
+            for ((_, v) in rows) h += wrapLines(v.ifBlank { "—" }, valP, cardW - 2 * pad - labelW).size * 11f + 3f
+            return h + 4f
+        }
+        val hL = cardHeight(leftRows); val hR = cardHeight(rightRows)
+        val h = maxOf(hL, hR)
+        ensureSpace(h + 6f)
+        fun drawCard(x: Float, title: String, rows: List<Pair<String, String>>, height: Float) {
+            fillRectF(c, x, y, x + cardW, y + height, Color.WHITE)
+            strokeRectF(c, x, y, x + cardW, y + height, BORDER, 1f)
+            fillRectF(c, x + 6f, y + 6f, x + cardW - 6f, y + 24f, ACCENT)
+            val tp = paint(8.5f, Color.WHITE, bold = true)
+            c.drawText(truncate(title, tp, cardW - 28f), x + 14f, y + 19f, tp)
+            var ry = y + 38f
+            val lp = paint(7.5f, MUTED)
+            for ((label, value) in rows) {
+                c.drawText(truncate(label, lp, labelW - 4f), x + pad, ry, lp)
+                for (line in wrapLines(value.ifBlank { "—" }, valP, cardW - 2 * pad - labelW)) {
+                    c.drawText(line, x + pad + labelW, ry, valP)
+                    ry += 11f
+                }
+                ry += 3f
+            }
+        }
+        drawCard(margin, leftTitle, leftRows, h)
+        drawCard(margin + cardW + gap, rightTitle, rightRows, h)
+        y += h + 12f
+    }
+
+    fun table(
+        weights: List<Float>,
+        aligns: List<Align>,
+        headers: List<String>,
+        rows: List<List<Cell>>,
+        subtotalLabel: String? = null,
+        subtotalCells: Map<Int, Cell> = emptyMap(),
+    ) {
+        val c = ready()
+        val totalW = weights.sum()
+        val colW = weights.map { it / totalW * contentWidth }
+        val colX = mutableListOf<Float>()
+        var acc = margin
+        for (w in colW) { colX += acc; acc += w }
+
+        fun drawHeader() {
+            ensureSpace(22f)
+            fillRectF(c, margin, y - 11f, margin + contentWidth, y + 7f, ACCENT)
+            val hp = paint(7.5f, Color.WHITE, bold = true)
+            headers.forEachIndexed { i, h ->
+                val t = truncate(h, hp, colW.getOrElse(i) { 60f } - 6f)
+                val tx = alignedX(t, hp, aligns.getOrElse(i) { Align.LEFT }, colX.getOrElse(i) { margin }, colW.getOrElse(i) { 60f } - if (aligns.getOrElse(i) { Align.LEFT } == Align.RIGHT) 10f else 0f)
+                c.drawText(t, if (aligns.getOrElse(i) { Align.LEFT } == Align.LEFT) tx + 4f else tx, y + 2f, hp)
+            }
+            y += 20f
+        }
+
+        drawHeader()
+        rows.forEachIndexed { rIdx, row ->
+            if (y + 21f > bottomLimit) { newPage(false); drawHeader() }
+            val bg = if (rIdx % 2 == 1) SURFACE else Color.WHITE
+            fillRectF(c, margin, y - 11f, margin + contentWidth, y + 7f, bg)
+            row.forEachIndexed { i, cell ->
+                val col = if (cell.color == 0) TEXT_C else cell.color
+                val p = paint(8.5f, col, bold = cell.bold)
+                val w = colW.getOrElse(i) { 60f }
+                val t = truncate(cell.text, p, w - 8f)
+                val align = aligns.getOrElse(i) { Align.LEFT }
+                val tx = alignedX(t, p, align, colX.getOrElse(i) { margin }, w)
+                c.drawText(t, if (align == Align.LEFT) tx + 4f else if (align == Align.RIGHT) tx - 4f else tx, y + 2f, p)
+            }
+            fillRectF(c, margin, y + 7f, margin + contentWidth, y + 7f + 0.75f, BORDER)
+            y += 21f
+        }
+        if (subtotalLabel != null) {
+            if (y + 23f > bottomLimit) { newPage(false); drawHeader() }
+            fillRectF(c, margin, y - 11f, margin + contentWidth, y + 8f, SURFACE)
+            fillRectF(c, margin, y - 11f, margin + contentWidth, y - 11f + 1f, BORDER_STRONG)
+            val lp = paint(8.5f, ACCENT, bold = true)
+            c.drawText(truncate(subtotalLabel, lp, contentWidth * 0.5f), margin + 4f, y + 3f, lp)
+            subtotalCells.forEach { (i, cell) ->
+                val col = if (cell.color == 0) TEXT_C else cell.color
+                val p = paint(8.5f, col, bold = true)
+                val w = colW.getOrElse(i) { 60f }
+                val t = truncate(cell.text, p, w - 8f)
+                val align = aligns.getOrElse(i) { Align.LEFT }
+                val tx = alignedX(t, p, align, colX.getOrElse(i) { margin }, w)
+                c.drawText(t, if (align == Align.RIGHT) tx - 4f else tx, y + 3f, p)
+            }
+            fillRectF(c, margin, y + 8f, margin + contentWidth, y + 8f + 0.75f, BORDER)
+            y += 23f
+        }
+        y += 6f
+    }
+
+    /** Accent grand-total band (GRAND SPEC TOTAL … VALUE). */
+    fun grandBand(leftText: String, rightLabel: String, rightValue: String) {
+        val c = ready(); ensureSpace(40f)
+        fillRectF(c, margin, y - 12f, margin + contentWidth, y + 16f, ACCENT)
+        val rightX = margin + contentWidth - 10f
+        val vp = paint(12.5f, Color.WHITE, bold = true)
+        val lp = paint(10f, ACCENT_SOFT, bold = true)
+        val valueW = if (rightValue.isBlank()) 0f else vp.measureText(rightValue)
+        val labelW = if (rightLabel.isBlank()) 0f else lp.measureText(rightLabel) + 8f
+        val lp2 = paint(10f, Color.WHITE, bold = true)
+        val leftAvail = contentWidth - 20f - valueW - labelW
+        c.drawText(truncate(leftText, lp2, leftAvail), margin + 10f, y + 3f, lp2)
+        if (rightValue.isNotBlank()) {
+            if (rightLabel.isNotBlank()) {
+                val lt = truncate(rightLabel, lp, 140f)
+                c.drawText(lt, rightX - valueW - 8f - lp.measureText(lt), y + 3f, lp)
+            }
+            c.drawText(rightValue, rightX - valueW, y + 3f, vp)
+        }
+        y += 38f
+    }
+
+    /** Supplementary charges panel: banner + surface panel + aligned rows + subtotal. */
+    fun chargesPanel(title: String, rows: List<PdfChargeRow>, subtotalLabel: String, subtotalText: String) {
+        val c = ready()
+        val panelH = rows.size * 20f + 36f
+        ensureSpace(26f + panelH)
+        val bannerBottom = y + 7f
+        val panelBottom = bannerBottom + panelH
+        fillRectF(c, margin, bannerBottom, margin + contentWidth, panelBottom, SURFACE_ALT)
+        fillRectF(c, margin, y - 11f, margin + contentWidth, bannerBottom, ACCENT)
+        val tp = paint(10f, Color.WHITE, bold = true)
+        c.drawText(truncate(title, tp, contentWidth - 20f), margin + 10f, y + 2f, tp)
+        strokeRectF(c, margin, bannerBottom, margin + contentWidth, panelBottom, BORDER, 1f)
+        var ry = bannerBottom + 17f
+        val nameP = paint(9f, TEXT_C, bold = true)
+        val lblP = paint(8f, MUTED)
+        val valP = paint(8.5f, TEXT_C, bold = true)
+        val amtP = paint(10f, TEXT_C, bold = true)
+        val right = margin + contentWidth
+        for (r in rows) {
+            c.drawText(truncate(r.name, nameP, 168f), margin + 10f, ry, nameP)
+            c.drawText("Qty", margin + 184f, ry, lblP)
+            c.drawText(truncate(r.qtyLabel, valP, 92f), margin + 208f, ry, valP)
+            c.drawText("Rate:", margin + 306f, ry, lblP)
+            c.drawText(truncate(r.rateLabel, valP, 84f), margin + 336f, ry, valP)
+            val at = truncate(r.amountText, amtP, 92f)
+            c.drawText(at, right - 10f - amtP.measureText(at), ry, amtP)
+            ry += 20f
+        }
+        fillRectF(c, margin + 10f, ry - 7f, right - 10f, ry - 6f, BORDER_STRONG)
+        val slp = paint(9f, ACCENT, bold = true)
+        c.drawText(truncate(subtotalLabel, slp, 300f), margin + 10f, ry + 9f, slp)
+        val sap = paint(11f, SUCCESS, bold = true)
+        val st = truncate(subtotalText, sap, 160f)
+        c.drawText(st, right - 10f - sap.measureText(st), ry + 9f, sap)
+        y = panelBottom + 12f
+    }
+
+    /** Right-aligned financial summary waterfall ending in the accent grand bar. */
+    fun summaryWaterfall(
+        topRows: List<Pair<String, String>>,
+        netLabel: String, netValue: String,
+        discountText: String?,
+        taxLabel: String?, taxValue: String,
+        grandLabel: String, grandValue: String,
+    ) {
+        val c = ready()
+        val colW = contentWidth * 0.47f
+        val x0 = margin + contentWidth - colW
+        val estH = topRows.size * 18f + 16f + 18f + (if (discountText != null) 18f else 0f) + (if (taxLabel != null) 18f else 0f) + 34f + 10f
+        ensureSpace(estH)
+        fun row(label: String, value: String, bold: Boolean, color: Int, size: Float = 9f) {
+            val lp = paint(size, color, bold = bold)
+            val vp = paint(size, color, bold = bold)
+            c.drawText(truncate(label, lp, colW * 0.62f), x0, y, lp)
+            val vt = truncate(value, vp, colW * 0.38f)
+            c.drawText(vt, x0 + colW - vp.measureText(vt), y, vp)
+            y += if (bold && size > 9.5f) 20f else 18f
+        }
+        for ((l, v) in topRows) row(l, v, bold = false, color = TEXT_C)
+        fillRectF(c, x0, y - 4f, x0 + colW, y - 4f + 0.9f, BORDER)
+        y += 8f
+        row(netLabel, netValue, bold = true, color = TEXT_C, size = 10f)
+        if (discountText != null) row("DISCOUNT", discountText, bold = false, color = DANGER)
+        if (taxLabel != null) row(taxLabel, taxValue, bold = false, color = TEXT_C)
+        y += 4f
+        fillRectF(c, x0, y - 11f, x0 + colW, y + 15f, ACCENT)
+        val lp = paint(10.5f, Color.WHITE, bold = true)
+        val vp = paint(11f, Color.WHITE, bold = true)
+        c.drawText(truncate(grandLabel, lp, colW * 0.6f), x0 + 10f, y + 3f, lp)
+        val vt = truncate(grandValue, vp, colW * 0.4f)
+        c.drawText(vt, x0 + colW - 10f - vp.measureText(vt), y + 3f, vp)
+        y += 30f
+    }
+
+    /** Terms / notes panel with accent banner and bordered surface body. */
+    fun termsPanel(title: String, bodyText: String, emptyText: String) {
+        val c = ready()
+        val bodyP = paint(9f, TEXT_C)
+        val paras = bodyText.split("\n")
+        var est = 12f
+        if (bodyText.isBlank()) {
+            est += 16f
+        } else {
+            for (para in paras) {
+                if (para.isBlank()) est += 6f
+                else est += wrapLines(para, bodyP, contentWidth - 24f).size * 12.5f + 2f
+            }
+        }
+        ensureSpace(26f + est + 6f)
+        val bannerBottom = y + 7f
+        val panelBottom = bannerBottom + est
+        fillRectF(c, margin, bannerBottom, margin + contentWidth, panelBottom, SURFACE_ALT)
+        fillRectF(c, margin, y - 11f, margin + contentWidth, bannerBottom, ACCENT)
+        val tp = paint(10f, Color.WHITE, bold = true)
+        c.drawText(truncate(title, tp, contentWidth - 20f), margin + 10f, y + 2f, tp)
+        strokeRectF(c, margin, bannerBottom, margin + contentWidth, panelBottom, BORDER, 1f)
+        var ry = bannerBottom + 16f
+        if (bodyText.isBlank()) {
+            val ep = paint(8.5f, MUTED, italic = true)
+            val t = truncate(emptyText, ep, contentWidth - 24f)
+            c.drawText(t, margin + (contentWidth - ep.measureText(t)) / 2f, ry + 2f, ep)
+        } else {
+            for (para in paras) {
+                if (para.isBlank()) { ry += 6f; continue }
+                for (line in wrapLines(para, bodyP, contentWidth - 24f)) {
+                    c.drawText(line, margin + 12f, ry, bodyP)
+                    ry += 12.5f
+                }
+                ry += 2f
+            }
+        }
+        y = panelBottom + 12f
+    }
+
+    /** Two signature cards (Prepared By | Client Approval). */
+    fun signatureSection(preparedName: String, preparedDept: String, statusText: String, statusColor: Int) {
+        val c = ready()
+        val gap = 12f
+        val cardW = (contentWidth - gap) / 2f
+        val cardH = 78f
+        ensureSpace(cardH + 8f)
+        fun card(x: Float, title: String) {
+            fillRectF(c, x, y, x + cardW, y + cardH, Color.WHITE)
+            strokeRectF(c, x, y, x + cardW, y + cardH, BORDER, 1f)
+            fillRectF(c, x + 6f, y + 6f, x + cardW - 6f, y + 24f, ACCENT)
+            val tp = paint(8.5f, Color.WHITE, bold = true)
+            c.drawText(truncate(title, tp, cardW - 28f), x + 14f, y + 19f, tp)
+        }
+        // Left: prepared by
+        card(margin, "PREPARED BY (ERP AUTHENTICATED)")
+        var ry = y + 40f
+        val np = paint(10f, TEXT_C, bold = true)
+        c.drawText(truncate(preparedName.ifBlank { "—" }, np, cardW - 16f), margin + 8f, ry, np)
+        ry += 13f
+        if (preparedDept.isNotBlank()) {
+            val dp = paint(8.5f, MUTED)
+            c.drawText(truncate(preparedDept, dp, cardW - 16f), margin + 8f, ry, dp)
+            ry += 13f
+        }
+        val sp = paint(8.5f, MUTED)
+        c.drawText("Status:", margin + 8f, ry, sp)
+        val sv = paint(8.5f, statusColor, bold = true)
+        c.drawText(truncate(statusText.ifBlank { "Draft" }, sv, cardW - 70f), margin + 42f, ry, sv)
+        // Right: client approval
+        val x2 = margin + cardW + gap
+        card(x2, "CLIENT APPROVAL SIGN & MOB NUMBER")
+        fun signLine(label: String, baseY: Float, x: Float) {
+            val lp = paint(8.5f, MUTED)
+            c.drawText(label, x + 8f, baseY, lp)
+            val sx = x + 8f + lp.measureText(label) + 6f
+            fillRectF(c, sx, baseY + 2f, x + cardW - 8f, baseY + 2f + 0.9f, BORDER_STRONG)
+        }
+        signLine("Approval Sign:", y + 40f, x2)
+        signLine("Mobile Number:", y + 56f, x2)
+        val ip = paint(8f, MUTED, italic = true)
+        c.drawText("Authorized Name & Stamp", x2 + 8f, y + 70f, ip)
+        y += cardH + 14f
     }
 
     fun finish(): ByteArray {
-        ensureHeader()
+        ready()
         page?.let { document.finishPage(it) }
+        page = null
         val out = ByteArrayOutputStream()
         document.writeTo(out)
         document.close()
         return out.toByteArray()
-    }
-
-    private var headerDrawn = false
-    private fun ensureHeader() { if (!headerDrawn) headerBlock() }
-    private fun headerBlock() {
-        if (headerDrawn) return
-        headerDrawn = true
-        newPage()
-        val c = canvas!!
-        c.drawText(title, margin, y + 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = ink; textSize = 17f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        })
-        y += 30f
-        subtitleLines.forEach { line ->
-            c.drawText(line, margin, y, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; textSize = 10.5f })
-            y += 15f
-        }
-        y += 8f
-    }
-
-    private fun ensureSpace(height: Float) {
-        if (y + height > pageHeight - margin) newPage()
-    }
-
-    fun section(text: String) {
-        ensureHeader()
-        ensureSpace(30f)
-        canvas!!.drawText(text, margin, y, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = navy; textSize = 13f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        })
-        y += 20f
-    }
-
-    fun paragraph(text: String) {
-        ensureHeader()
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; textSize = 10.5f }
-        val maxWidth = pageWidth - 2 * margin
-        var remaining = text
-        while (remaining.isNotEmpty()) {
-            ensureSpace(16f)
-            val count = paint.breakText(remaining, true, maxWidth, null)
-            val line = remaining.substring(0, count)
-            canvas!!.drawText(line, margin, y, paint)
-            y += 15f
-            remaining = remaining.substring(count).trimStart()
-        }
-        y += 4f
-    }
-
-    fun table(headers: List<String>, rows: List<List<String>>, colWidths: List<Float>, rightAlignCols: Set<Int> = emptySet()) {
-        ensureHeader()
-        val totalW = colWidths.sum()
-        val scale = (pageWidth - 2 * margin) / totalW
-        val widths = colWidths.map { it * scale }
-        fun drawRow(cells: List<String>, header: Boolean) {
-            ensureSpace(22f)
-            val c = canvas!!
-            val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (header) navy else grey }
-            if (!header) {
-                // alternating handled by caller parity via header flag reuse: rows drawn light
-            }
-            if (header) c.drawRect(margin, y - 13f, pageWidth - margin, y + 5f, bg)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (header) Color.WHITE else ink
-                textSize = 9.5f
-                if (header) typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            }
-            var x = margin
-            cells.forEachIndexed { i, cell ->
-                val w = widths.getOrElse(i) { 60f }
-                val tx = if (i in rightAlignCols) x + w - paint.measureText(cell) - 4f else x + 4f
-                c.drawText(cell.take(48), tx, y, paint)
-                x += w
-            }
-            y += 18f
-        }
-        drawRow(headers, true)
-        rows.forEach { drawRow(it, false) }
-        y += 8f
-    }
-
-    fun totalsLine(label: String, value: String, bold: Boolean = false) {
-        ensureHeader()
-        ensureSpace(20f)
-        val c = canvas!!
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = ink; textSize = 11f
-            if (bold) typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        }
-        c.drawText(label, margin, y, paint)
-        val vw = paint.measureText(value)
-        c.drawText(value, pageWidth - margin - vw, y, paint)
-        y += 18f
     }
 }
 
 fun num(v: Double): String = String.format(Locale.US, "%,.2f", v)
 fun num3(v: Double): String = String.format(Locale.US, "%.3f", v)
 
-fun inquiryPdfBytes(inq: Inquiry): ByteArray {
-    val meta = listOf(
-        "Inquiry No : ${inq.number}",
-        "Customer   : ${inq.customerName}   Location: ${inq.customerLocation}",
-        "Project    : ${inq.projectName}",
-        "Received   : ${inq.receivedAt}   Status: ${inq.status}   Priority: ${inq.priority}",
-    )
-    val b = PdfBuilder("Inquiry ${inq.number}", meta)
-    b.section("Scope of supply — glass sizes (no pricing)")
-    val rows = inq.lines.filter { it.isValid }.map { l ->
-        listOf(l.glassRef, l.w1.toString(), l.h1.toString(), l.w2.toString(), l.h2.toString(), l.qty.toString(),
-            num3(SqmCalc.panel(l.w1, l.h1)), num3(SqmCalc.total(l.w1, l.h1, l.qty)))
-    }
-    b.table(listOf("GlassRef", "W1", "H1", "W2", "H2", "Qty", "SQM", "Total SQM"), rows,
-        listOf(90f, 55f, 55f, 55f, 55f, 45f, 70f, 85f), setOf(1, 2, 3, 4, 5, 6, 7))
-    val (s1, _, pieces) = PiCalc.inquirySqm(inq.lines)
-    b.totalsLine("Total pieces", pieces.toString())
-    b.totalsLine("Total SQM (pane 1, billed)", num3(s1), bold = true)
-    if (inq.projectDescription.isNotBlank()) { b.section("Project description"); b.paragraph(inq.projectDescription) }
-    if (inq.notes.isNotBlank()) { b.section("Notes"); b.paragraph(inq.notes) }
-    return b.finish()
+private fun fmtDocDate(iso: String): String {
+    if (iso.isBlank()) return ""
+    return try {
+        LocalDate.parse(iso.trim()).format(DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.US))
+    } catch (e: Exception) { iso }
 }
 
-fun proformaPdfBytes(pi: ProformaInvoice): ByteArray {
-    val t = PiCalc.totals(pi)
-    val meta = listOf(
-        "Proforma No: ${pi.number}   Date: ${pi.date}   Validity: ${pi.validityDays} days   Status: ${pi.status}",
-        "Customer   : ${pi.customerName}   Location: ${pi.customerLocation}",
-        "Project    : ${pi.projectName}",
-        if (pi.inquiryNumber.isNotBlank()) "Linked inquiry: ${pi.inquiryNumber}" else "Currency: ${pi.currency}",
-    )
-    val b = PdfBuilder("Proforma Invoice ${pi.number}", meta)
-    b.section("Glass items")
-    val rows = pi.lines.filter { it.isValid }.map { l ->
-        val sec = PiCalc.sectionOf(pi, l.groupIndex)
-        val m = LineCalc.metrics(l, sec.perimeterFactor)
-        listOf(
-            sec.name, l.glassRef, l.w1.toString(), l.h1.toString(), l.w2.toString(), l.h2.toString(), l.qty.toString(),
-            num3(m.totalSqm), num(PricingCalc.effectiveRate(l, sec)), num(PricingCalc.lineValue(l, sec)),
+private fun docDatePlus(iso: String, days: Int): String {
+    return try {
+        LocalDate.parse(iso.trim()).plusDays(days.toLong())
+            .format(DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.US))
+    } catch (e: Exception) { fmtDocDate(iso) }
+}
+
+private fun fmtPct(v: Double): String =
+    if (v == v.toLong().toDouble()) v.toLong().toString()
+    else String.format(Locale.US, "%.2f", v).trimEnd('0').trimEnd('.')
+
+private fun fmtQty(v: Double): String =
+    if (v == v.toLong().toDouble()) v.toLong().toString()
+    else num3(v).trimEnd('0').trimEnd('.')
+
+private fun docStatusColor(status: String): Int = when (status.trim().lowercase()) {
+    "approved" -> Color.parseColor("#047857")
+    "sent" -> Color.parseColor("#0B1F3A")
+    "rejected" -> Color.parseColor("#B91C1C")
+    "expired" -> Color.parseColor("#9A6B00")
+    else -> Color.parseColor("#6B7280")
+}
+
+/** A4 professional inquiry document (reference letterhead/cards/table pattern, no pricing). */
+fun inquiryPdfBytes(inq: Inquiry, companyName: String = "", companyLocation: String = "", companyTrn: String = ""): ByteArray {
+    fun render(totalPages: Int): Pair<ByteArray, Int> {
+        val b = PdfBuilder("Inquiry", inq.number, companyName.ifBlank { "ProGlass" }, totalPages)
+        b.letterhead(companyLocation, companyTrn, fmtDocDate(inq.receivedAt))
+        b.infoCards(
+            "CLIENT / BILL TO",
+            listOf(
+                "CUSTOMER NAME" to inq.customerName,
+                "CUSTOMER LOCATION" to inq.customerLocation,
+                "PREPARED BY" to inq.preparedBy,
+                "REFERENCE" to inq.reference,
+            ),
+            "PROJECT ESTIMATE METRIC",
+            listOf(
+                "PROJECT NAME" to inq.projectName,
+                "PROJECT DESCRIPTION" to inq.projectDescription,
+                "ASSIGNED SALESMAN" to inq.salesmanName,
+                "RECEIVED" to fmtDocDate(inq.receivedAt),
+                "STATUS" to "${inq.status} • ${inq.priority}",
+            ),
         )
+        b.hairline()
+        val valid = inq.lines.filter { it.isValid }
+        b.banner("Specification 1: ${inq.projectName.ifBlank { "Scope of Supply" }}")
+        val rows = valid.mapIndexed { i, l ->
+            listOf(
+                PdfBuilder.Cell((i + 1).toString(), PdfBuilder.Align.CENTER),
+                PdfBuilder.Cell(l.glassRef.ifBlank { "—" }),
+                PdfBuilder.Cell(l.w1.toString(), PdfBuilder.Align.RIGHT),
+                PdfBuilder.Cell(l.h1.toString(), PdfBuilder.Align.RIGHT),
+                PdfBuilder.Cell(l.w2.toString(), PdfBuilder.Align.RIGHT),
+                PdfBuilder.Cell(l.h2.toString(), PdfBuilder.Align.RIGHT),
+                PdfBuilder.Cell(l.qty.toString(), PdfBuilder.Align.CENTER),
+                PdfBuilder.Cell(num3(SqmCalc.panel(l.w1, l.h1)), PdfBuilder.Align.RIGHT),
+                PdfBuilder.Cell(num3(SqmCalc.total(l.w1, l.h1, l.qty)), PdfBuilder.Align.RIGHT, bold = true),
+            )
+        }
+        val (s1, _, pieces) = PiCalc.inquirySqm(inq.lines)
+        b.table(
+            weights = listOf(7f, 34f, 11f, 11f, 11f, 11f, 12f, 13f, 16f),
+            aligns = listOf(PdfBuilder.Align.CENTER, PdfBuilder.Align.LEFT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.CENTER, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT),
+            headers = listOf("#", "GLASS REF / DESCRIPTION", "W1", "H1", "W2", "H2", "QTY", "SQM", "TOTAL SQM"),
+            rows = rows,
+            subtotalLabel = "SPEC SUB-TOTAL",
+            subtotalCells = mapOf(
+                6 to PdfBuilder.Cell(pieces.toString(), PdfBuilder.Align.CENTER, bold = true),
+                8 to PdfBuilder.Cell(num3(s1), PdfBuilder.Align.RIGHT, bold = true),
+            ),
+        )
+        b.grandBand("TOTAL SCOPE   •   QTY: $pieces   •   TOTAL SQM: ${num3(s1)}", "", "")
+        if (inq.notes.isNotBlank()) b.termsPanel("NOTES", inq.notes, "")
+        if (inq.convertedPiNumber.isNotBlank()) {
+            b.paragraph("Converted to proforma ${inq.convertedPiNumber}", size = 8.5f, italic = true)
+        }
+        b.signatureSection(
+            preparedName = inq.preparedBy,
+            preparedDept = if (inq.salesmanName.isBlank()) "" else "Salesman: ${inq.salesmanName}",
+            statusText = inq.status,
+            statusColor = docStatusColor(inq.status),
+        )
+        val bytes = b.finish()
+        return bytes to b.pagesStarted
     }
-    b.table(listOf("Spec", "GlassRef", "W1", "H1", "W2", "H2", "Qty", "Total SQM", "Rate", "Value"), rows,
-        listOf(62f, 80f, 45f, 45f, 45f, 45f, 42f, 72f, 72f, 92f), setOf(2, 3, 4, 5, 6, 7, 8, 9))
-    // pricing basis (Step 4) summary
-    b.section("Pricing basis (Step 4 estimates)")
-    pi.sections.forEach { s ->
-        b.paragraph("${s.name} · ${s.glassType} · ${s.thicknessLabel}: basis ${num(PricingCalc.basis(s))} · est. rate ${num(PricingCalc.estimatedRate(s))} ${pi.currency}/sqm (yield ${s.yieldFactor}, margin ${s.marginPercent}%)")
-    }
-    val enabled = pi.charges.filter { it.enabled }
-    if (enabled.isNotEmpty() || pi.customCharges.isNotEmpty()) {
-        b.section("Other charges (Step 6)")
-        val crows = enabled.map { c ->
-            val tpl = proglass.model.ChargeTemplates.byKey(c.key)
-            listOf(tpl.name, num3(PiCalc.chargeQty(c, t.metrics)), num(c.rate), num(PiCalc.chargeAmount(c, t.metrics)))
-        } + pi.customCharges.map { listOf(it.name, "1.000", num(it.amount), num(it.amount)) }
-        b.table(listOf("Charge", "Qty / Metric", "Rate", "Amount"), crows, listOf(240f, 120f, 110f, 130f), setOf(1, 2, 3))
-    }
-    b.section("Summary")
-    b.totalsLine("Glass value", num(t.glassValue))
-    b.totalsLine("Other charges", num(t.otherCharges))
-    b.totalsLine("Subtotal", num(t.subtotal))
-    if (pi.discountPercent > 0) b.totalsLine("Discount (${pi.discountPercent}%)", "(${num(t.discountAmount)})")
-    b.totalsLine("Tax (${pi.taxPercent}%)", num(t.taxAmount))
-    b.totalsLine("GRAND TOTAL (${pi.currency})", num(t.grandTotal), bold = true)
-    if (pi.notes.isNotBlank()) { b.section("Notes"); b.paragraph(pi.notes) }
-    if (pi.terms.isNotBlank()) { b.section("Terms"); b.paragraph(pi.terms) }
-    return b.finish()
+    val (_, count) = render(0)
+    val (bytes, _) = render(count)
+    return bytes
 }
 
-fun optimizationPdfBytes(result: OptResult, stocksSummary: String, settingsSummary: String): ByteArray {
-    val b = PdfBuilder("Cutting optimization result", listOf(stocksSummary, settingsSummary))
-    b.section("Summary")
-    b.totalsLine("Sheets used", result.newSheets.size.toString())
-    b.totalsLine("Remnant sheets reused", result.remnantSheets.size.toString())
-    b.totalsLine("Overall utilisation", String.format(Locale.US, "%.2f%%", result.overallUtilization * 100))
-    b.totalsLine("Stock area (sqm)", num3(result.totalStockSqm))
-    b.totalsLine("Waste (sqm)", num3(result.wasteSqm))
-    b.totalsLine("Unplaced pieces", result.unplacedCount.toString(), bold = result.unplacedCount > 0)
-    result.sheets.forEach { sheet ->
-        b.section("Sheet ${sheet.index + 1} — ${sheet.stockLabel}${if (sheet.isRemnant) " (remnant)" else ""} · ${String.format(Locale.US, "%.1f%%", sheet.utilization * 100)} utilised")
-        val rows = sheet.placed.map { p ->
-            listOf(p.label, p.widthMm.toString(), p.heightMm.toString(), if (p.rotated) "Yes" else "No", p.x.toString(), p.y.toString())
+/** A4 professional proforma invoice (exact reference PiPreviewParityRenderer pattern). */
+fun proformaPdfBytes(pi: ProformaInvoice, companyName: String = "", companyLocation: String = "", companyTrn: String = ""): ByteArray {
+    fun render(totalPages: Int): Pair<ByteArray, Int> {
+        val b = PdfBuilder("Proforma Invoice", pi.number, companyName.ifBlank { "ProGlass" }, totalPages)
+        val cur = pi.currency.ifBlank { "AED" }
+        b.letterhead(companyLocation, companyTrn, fmtDocDate(pi.date))
+        b.infoCards(
+            "CLIENT / BILL TO",
+            listOf(
+                "CUSTOMER NAME" to pi.customerName,
+                "TRN/VAT Number:" to "",
+                "ATTENTION NAME" to "",
+                "CONTACT PHONE" to "",
+                "BILLING ADDRESS" to pi.customerLocation,
+                "CLIENT REFERENCE" to pi.inquiryNumber,
+            ),
+            "PROJECT ESTIMATE METRIC",
+            listOf(
+                "PROJECT NAME" to pi.projectName,
+                "PROJECT DESCRIPTION" to pi.projectDescription,
+                "PROJECT REFERENCE" to pi.inquiryNumber,
+                "SITE DELIVERY" to pi.customerLocation,
+                "ASSIGNED SALESMAN" to pi.salesmanName,
+                "VALID UNTIL" to "${docDatePlus(pi.date, pi.validityDays)} • ${pi.status}",
+            ),
+        )
+        b.hairline()
+
+        val metrics = PiCalc.metrics(pi)
+        val totals = PiCalc.totals(pi)
+        var grandQty = 0
+        var grandSqm = 0.0
+        var grandValue = 0.0
+        pi.sections.forEachIndexed { gi, sec ->
+            val groupLines = pi.lines.filter { it.isValid && it.groupIndex == gi }
+            b.banner("Specification ${gi + 1}: ${sec.displaySpecLabel.ifBlank { sec.name }}")
+            val rows = groupLines.mapIndexed { i, l ->
+                val tot = ManualPricing.lineValue(l)
+                listOf(
+                    PdfBuilder.Cell((i + 1).toString(), PdfBuilder.Align.CENTER),
+                    PdfBuilder.Cell(l.glassRef.ifBlank { "—" }),
+                    PdfBuilder.Cell(l.w1.toString(), PdfBuilder.Align.RIGHT),
+                    PdfBuilder.Cell(l.h1.toString(), PdfBuilder.Align.RIGHT),
+                    PdfBuilder.Cell(l.w2.toString(), PdfBuilder.Align.RIGHT),
+                    PdfBuilder.Cell(l.h2.toString(), PdfBuilder.Align.RIGHT),
+                    PdfBuilder.Cell(l.qty.toString(), PdfBuilder.Align.CENTER),
+                    PdfBuilder.Cell(num3(SqmCalc.panel(l.w1, l.h1)), PdfBuilder.Align.RIGHT),
+                    PdfBuilder.Cell(num3(SqmCalc.total(l.w1, l.h1, l.qty)), PdfBuilder.Align.RIGHT),
+                    PdfBuilder.Cell(num(l.price), PdfBuilder.Align.RIGHT),
+                    PdfBuilder.Cell(num(tot), PdfBuilder.Align.RIGHT, bold = true),
+                )
+            }
+            val gQty = groupLines.sumOf { it.qty }
+            val gSqm = groupLines.sumOf { SqmCalc.total(it.w1, it.h1, it.qty) }
+            val gVal = groupLines.sumOf { ManualPricing.lineValue(it) }
+            grandQty += gQty; grandSqm += gSqm; grandValue += gVal
+            b.table(
+                weights = listOf(7f, 32f, 10f, 10f, 10f, 10f, 11f, 12f, 15f, 14f, 16f),
+                aligns = listOf(PdfBuilder.Align.CENTER, PdfBuilder.Align.LEFT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.CENTER, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT),
+                headers = listOf("#", "GLASS REF / DESCRIPTION", "W1", "H1", "W2", "H2", "QTY", "SQM", "TOTAL SQM", "RATE ($cur)", "VALUE ($cur)"),
+                rows = rows,
+                subtotalLabel = "SPEC SUB-TOTAL",
+                subtotalCells = mapOf(
+                    6 to PdfBuilder.Cell(gQty.toString(), PdfBuilder.Align.CENTER, bold = true),
+                    8 to PdfBuilder.Cell(num3(SqmCalc.round3(gSqm)), PdfBuilder.Align.RIGHT, bold = true),
+                    10 to PdfBuilder.Cell(num(Money.round(gVal)), PdfBuilder.Align.RIGHT, bold = true, color = Color.parseColor("#047857")),
+                ),
+            )
         }
-        b.table(listOf("Piece", "Width", "Height", "Rotated", "X", "Y"), rows, listOf(180f, 80f, 80f, 80f, 80f, 80f), setOf(1, 2, 4, 5))
-        if (sheet.cutSteps.isNotEmpty()) {
-            b.paragraph("Cut sequence: " + sheet.cutSteps.joinToString(" · ") { c ->
-                "#${c.seq} ${c.axis.name.lowercase()} @${c.atMm} (${c.fromMm}-${c.toMm})"
-            })
+        b.grandBand(
+            "GRAND SPEC TOTAL   •   ${pi.sections.size} Specs   •   QTY: $grandQty   •   TOTAL SQM: ${num3(SqmCalc.round3(grandSqm))}",
+            "VALUE: $cur",
+            num(Money.round(grandValue)),
+        )
+
+        // Other charges panel (manual rates; quantities from Step 5 metrics)
+        val chargeRows = mutableListOf<PdfChargeRow>()
+        pi.charges.filter { it.enabled }.forEach { c ->
+            val tpl = proglass.model.ChargeTemplates.byKey(c.key)
+            val qty = PiCalc.chargeQty(c, metrics)
+            val qtyLabel = when {
+                c.key == "DELIVERY" -> "1 TRIP"
+                c.key == "WASTAGE" -> "${fmtPct(c.rate)}%"
+                else -> "${fmtQty(qty)} ${tpl.unit.name}"
+            }
+            val rateLabel = if (c.key == "WASTAGE") "—" else num(c.rate)
+            chargeRows += PdfChargeRow(tpl.name, qtyLabel, rateLabel, num(PiCalc.chargeAmount(c, metrics)))
         }
+        pi.customCharges.forEach { c -> chargeRows += PdfChargeRow(c.name, "1", num(c.amount), num(c.amount)) }
+        if (chargeRows.isNotEmpty()) {
+            b.chargesPanel(
+                "SUPPLEMENTARY / FABRICATION OTHER CHARGES",
+                chargeRows,
+                "OTHER CHARGES SUBTOTAL",
+                "${num(totals.otherCharges)} $cur",
+            )
+        }
+
+        b.summaryWaterfall(
+            topRows = listOf(
+                "Glass Materials Total:" to "${num(totals.glassValue)} $cur",
+                "Other Processing/Delivery Total:" to "${num(totals.otherCharges)} $cur",
+            ),
+            netLabel = "Estimated Net Subtotal:",
+            netValue = "${num(totals.taxable)} $cur",
+            discountText = if (totals.discountAmount > 0) "- ${num(totals.discountAmount)} $cur" else null,
+            taxLabel = if (pi.taxPercent > 0) "Standard VAT (${fmtPct(pi.taxPercent)}%):" else null,
+            taxValue = "${num(totals.taxAmount)} $cur",
+            grandLabel = if (pi.taxPercent > 0) "TOTAL EST VALUE (VAT INC):" else "TOTAL EST VALUE:",
+            grandValue = "${num(totals.grandTotal)} $cur",
+        )
+
+        b.termsPanel("TERMS & CONDITIONS", pi.terms, "No terms configured. Add clauses in the Terms editor above.")
+        if (pi.notes.isNotBlank()) {
+            b.paragraph(pi.notes, size = 8.5f, color = Color.parseColor("#6B7280"), italic = true)
+        }
+        b.signatureSection(
+            preparedName = pi.salesmanName,
+            preparedDept = "",
+            statusText = pi.status,
+            statusColor = docStatusColor(pi.status),
+        )
+        val bytes = b.finish()
+        return bytes to b.pagesStarted
     }
-    if (result.unplaced.isNotEmpty()) {
-        b.section("Unplaced pieces — check stock sizes / quantities")
-        b.table(listOf("Piece", "Size (mm)", "Remaining qty"),
-            result.unplaced.map { listOf(it.piece.label, "${it.piece.widthMm}x${it.piece.heightMm}", it.remainingQty.toString()) },
-            listOf(220f, 160f, 140f), setOf(2))
+    val (_, count) = render(0)
+    val (bytes, _) = render(count)
+    return bytes
+}
+
+/** A4 cutting-optimization report using the same document components. */
+fun optimizationPdfBytes(result: OptResult, stocksSummary: String, settingsSummary: String, companyName: String = ""): ByteArray {
+    fun render(totalPages: Int): Pair<ByteArray, Int> {
+        val b = PdfBuilder("Cutting Optimization", "", companyName.ifBlank { "ProGlass" }, totalPages)
+        b.letterhead("", "", fmtDocDate(todayStr()))
+        b.banner("SUMMARY")
+        b.table(
+            weights = listOf(55f, 45f),
+            aligns = listOf(PdfBuilder.Align.LEFT, PdfBuilder.Align.RIGHT),
+            headers = listOf("Item", "Value"),
+            rows = listOf(
+                listOf(PdfBuilder.Cell("Sheets used (new stock)"), PdfBuilder.Cell(result.newSheets.size.toString(), PdfBuilder.Align.RIGHT, bold = true)),
+                listOf(PdfBuilder.Cell("Remnant sheets reused"), PdfBuilder.Cell(result.remnantSheets.size.toString(), PdfBuilder.Align.RIGHT)),
+                listOf(PdfBuilder.Cell("Overall utilisation"), PdfBuilder.Cell(String.format(Locale.US, "%.2f%%", result.overallUtilization * 100), PdfBuilder.Align.RIGHT, bold = true)),
+                listOf(PdfBuilder.Cell("Stock area (sqm)"), PdfBuilder.Cell(num3(result.totalStockSqm), PdfBuilder.Align.RIGHT)),
+                listOf(PdfBuilder.Cell("Waste (sqm)"), PdfBuilder.Cell(num3(result.wasteSqm), PdfBuilder.Align.RIGHT)),
+                listOf(PdfBuilder.Cell("Unplaced pieces"), PdfBuilder.Cell(result.unplacedCount.toString(), PdfBuilder.Align.RIGHT, bold = result.unplacedCount > 0)),
+            ),
+        )
+        if (stocksSummary.isNotBlank()) b.paragraph(stocksSummary, size = 8.5f, color = Color.parseColor("#6B7280"))
+        if (settingsSummary.isNotBlank()) b.paragraph(settingsSummary, size = 8.5f, color = Color.parseColor("#6B7280"))
+        result.sheets.forEach { sheet ->
+            b.banner("Sheet ${sheet.index + 1} — ${sheet.stockLabel}${if (sheet.isRemnant) " (remnant)" else ""} · ${String.format(Locale.US, "%.1f%%", sheet.utilization * 100)} utilised")
+            b.table(
+                weights = listOf(34f, 14f, 14f, 14f, 12f, 12f),
+                aligns = listOf(PdfBuilder.Align.LEFT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.CENTER, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT),
+                headers = listOf("Piece", "Width", "Height", "Rotated", "X", "Y"),
+                rows = sheet.placed.map { p ->
+                    listOf(
+                        PdfBuilder.Cell(p.label),
+                        PdfBuilder.Cell(p.widthMm.toString(), PdfBuilder.Align.RIGHT),
+                        PdfBuilder.Cell(p.heightMm.toString(), PdfBuilder.Align.RIGHT),
+                        PdfBuilder.Cell(if (p.rotated) "Yes" else "No", PdfBuilder.Align.CENTER),
+                        PdfBuilder.Cell(p.x.toString(), PdfBuilder.Align.RIGHT),
+                        PdfBuilder.Cell(p.y.toString(), PdfBuilder.Align.RIGHT),
+                    )
+                },
+            )
+            if (sheet.cutSteps.isNotEmpty()) {
+                b.paragraph("Cut sequence: " + sheet.cutSteps.joinToString(" · ") { c ->
+                    "#${c.seq} ${c.axis.name.lowercase()} @${c.atMm} (${c.fromMm}-${c.toMm})"
+                }, size = 8.5f, color = Color.parseColor("#6B7280"), italic = true)
+            }
+        }
+        if (result.unplaced.isNotEmpty()) {
+            b.banner("UNPLACED PIECES — CHECK STOCK SIZES / QUANTITIES")
+            b.table(
+                weights = listOf(45f, 30f, 25f),
+                aligns = listOf(PdfBuilder.Align.LEFT, PdfBuilder.Align.LEFT, PdfBuilder.Align.RIGHT),
+                headers = listOf("Piece", "Size (mm)", "Remaining qty"),
+                rows = result.unplaced.map { u ->
+                    listOf(
+                        PdfBuilder.Cell(u.piece.label),
+                        PdfBuilder.Cell("${u.piece.widthMm}x${u.piece.heightMm}"),
+                        PdfBuilder.Cell(u.remainingQty.toString(), PdfBuilder.Align.RIGHT),
+                    )
+                },
+            )
+        }
+        val bytes = b.finish()
+        return bytes to b.pagesStarted
     }
-    return b.finish()
+    val (_, count) = render(0)
+    val (bytes, _) = render(count)
+    return bytes
 }

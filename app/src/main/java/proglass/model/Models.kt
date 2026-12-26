@@ -49,8 +49,8 @@ data class GlassLine(
     val qty: Int = 1,
     /** Spec-group index (proforma Step 5 groups / Step 4 sections). */
     val groupIndex: Int = 0,
-    /** Proforma only: manually typed rate for this row (per SQM). Null = use group rate. */
-    val rateOverride: Double? = null,
+    /** Proforma only: manually entered Price per SQM for this row (0 = not entered yet). */
+    val price: Double = 0.0,
     val sort: Int = 0,
 ) {
     val isEmpty: Boolean
@@ -80,42 +80,41 @@ data class Inquiry(
 )
 
 /**
- * Step 4 "Pricing Estimator" section — one calculation section per spec
- * group. Unified field set; the UI shows the fields relevant to the
- * selected glass type and [proglass.core.PricingCalc]
- * applies the exact reference formulas:
- *
- *   SGU     rate = (base / yield + cutting + tempering) x (1 + margin%)
- *   DGU     rate = ((outer + inner) / yield + spacer) x (1 + margin%)
- *   LAM     rate = ((outer + inner) / yield + pvb + cutting + tempering) x (1 + margin%)
- *   DGU+LAM rate = ((outer + lamOuter + lamInner) / yield + cutting
- *                   + tempering + interlayer + spacer) x (1 + margin%)
+ * Step 4 "Spec Generator" section — one spec per Step 5 group. There is
+ * NO per-SQM price calculation here any more: the pane builds below only
+ * generate the specification label (printed as the group banner in the
+ * A4 document). Prices are entered manually per row in Step 5, and
+ * Step 6 charges are manual-rate inputs.
  */
-data class PricingSection(
+data class SpecSection(
     val id: String = newId(),
     val name: String = "Spec 1",
+    /** Manual label override; blank = use [generatedSpecLabel]. */
     val specLabel: String = "",
     val glassType: String = GlassTypes.SGU,
-    val thicknessLabel: String = "6mm Clear",
-    // Pane prices per SQM (currency of the invoice).
-    val price1: Double = 46.0,   // SGU base / DGU outer / LAM outer / DGU+LAM outer
-    val price2: Double = 46.0,   // DGU inner / LAM inner
-    val price3: Double = 25.0,   // DGU+LAM laminated panes (each)
-    val cuttingCost: Double = 15.0,    // per SQM (LAM/DGU+LAM: total for all panes)
-    val temperingCost: Double = 25.0,  // per SQM (LAM/DGU+LAM: total for all panes)
-    val spacerPrice: Double = 45.0,    // DGU / DGU+LAM, per SQM
-    val pvbRate: Double = 80.0,        // LAM interlayer (PVB), per SQM
-    val interlayerPrice: Double = 30.0,// DGU+LAM interlayer, per SQM
-    val yieldFactor: Double = 0.85,
-    val marginPercent: Double = 15.0,
-    // Step 5 group behaviour for this section.
-    val surchargePercent: Double = 10.0, // panels >= 4 SQM use base x (1 + this%)
+    /** Outer / single pane build, e.g. "6mm Clear FT". */
+    val pane1Build: String = "6mm Clear FT",
+    /** Inner pane build (DGU/LAM) or laminated pane build (DGU+LAM). */
+    val pane2Build: String = "6mm Clear FT",
+    /** Air spacer for DGU / DGU+LAM, e.g. "12mm ASP". */
+    val spacer: String = "12mm ASP",
+    /** Interlayer for LAM / DGU+LAM, e.g. "PVB". */
+    val interlayer: String = "PVB",
+    /** Linear-metre perimeter factor used by Step 6 LM charges. */
     val perimeterFactor: Int = 2,
-    // Manual Step 5 base-rate override (reference: HasManualStep5BaseRateOverride).
-    val manualBaseRate: Double? = null,
 ) {
-    /** Base rate pushed to Step 5 rows: manual override wins over the Step 4 estimate. */
-    val hasManualBaseRate: Boolean get() = manualBaseRate != null && manualBaseRate!! > 0
+    /** Specification label auto-generated from the pane builds. */
+    val generatedSpecLabel: String
+        get() = when (glassType) {
+            GlassTypes.DGU -> listOf(pane1Build, spacer, pane2Build)
+            GlassTypes.LAM -> listOf(pane1Build, interlayer, pane2Build)
+            GlassTypes.DGU_LAM -> listOf(pane1Build, spacer, pane2Build, interlayer, pane2Build)
+            else -> listOf(pane1Build)
+        }.filter { it.isNotBlank() }.joinToString(" + ")
+
+    /** Label shown in Step 5 group banners and the A4 document. */
+    val displaySpecLabel: String
+        get() = specLabel.ifBlank { generatedSpecLabel }
 }
 
 /** How a Step 6 charge quantity is driven. Mirrors the reference MetricOption keys. */
@@ -200,7 +199,7 @@ data class ProformaInvoice(
     val terms: String = "",
     val discountPercent: Double = 0.0,
     val taxPercent: Double = 5.0,
-    val sections: List<PricingSection> = listOf(PricingSection()),
+    val sections: List<SpecSection> = listOf(SpecSection()),
     val lines: List<GlassLine> = emptyList(),
     val charges: List<ChargeState> = ChargeState.defaults(),
     val customCharges: List<CustomCharge> = emptyList(),

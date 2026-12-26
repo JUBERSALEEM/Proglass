@@ -50,14 +50,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import proglass.core.CsvIo
 import proglass.core.LineCalc
-import proglass.core.PricingCalc
+import proglass.core.ManualPricing
 import proglass.core.SqmCalc
 import proglass.core.XlsxIo
 import proglass.core.copyToUri
 import proglass.core.exportFile
 import proglass.core.shareFile
 import proglass.model.GlassLine
-import proglass.model.PricingSection
+import proglass.model.SpecSection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -232,72 +232,67 @@ fun HeroBanner(title: String, subtitle: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * One Step 5 / inquiry line editor. SQM and Total SQM are always derived
- * live (never typed), for both modules — and therefore also for imports.
+ * One Step 5 / inquiry line editor — a single compact row mirroring the
+ * document table:
+ *   GlassRef | W1 H1 W2 H2 | Qty | SQM | Total SQM | Price | Total Price
+ * (proforma only: Price + Total Price; inquiry stops at Total SQM).
+ * SQM / Total SQM are always derived live (never typed), for both
+ * modules — and therefore also for imports. Price is manually entered.
  */
 @Composable
 fun LineItemEditor(
     line: GlassLine,
-    section: PricingSection? = null,
+    showPrice: Boolean = false,
     currency: String = "AED",
     onChange: (GlassLine) -> Unit,
     onDelete: () -> Unit,
 ) {
-    val perimeter = section?.perimeterFactor ?: 2
-    val m = LineCalc.metrics(line, perimeter)
+    val m = LineCalc.metrics(line, 2)
     GlassCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             var refText by remember(line.id) { mutableStateOf(line.glassRef) }
             OutlinedTextField(
                 value = refText,
                 onValueChange = { refText = it; onChange(line.copy(glassRef = it)) },
-                label = { Text("Glass Ref", maxLines = 1) },
-                modifier = Modifier.weight(1f),
+                label = { Text("Glass Ref", maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                modifier = Modifier.weight(1.15f),
                 singleLine = true,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(8.dp),
             )
-            IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = "Delete line", tint = MaterialTheme.colorScheme.error) }
+            IntField("W1", line.w1, { onChange(line.copy(w1 = it)) }, Modifier.weight(0.62f))
+            IntField("H1", line.h1, { onChange(line.copy(h1 = it)) }, Modifier.weight(0.62f))
+            IntField("W2", line.w2, { onChange(line.copy(w2 = it)) }, Modifier.weight(0.62f))
+            IntField("H2", line.h2, { onChange(line.copy(h2 = it)) }, Modifier.weight(0.62f))
+            IntField("Qty", line.qty, { onChange(line.copy(qty = it)) }, Modifier.weight(0.55f))
         }
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            IntField("W1", line.w1, { onChange(line.copy(w1 = it)) }, Modifier.weight(1f))
-            IntField("H1", line.h1, { onChange(line.copy(h1 = it)) }, Modifier.weight(1f))
-            IntField("W2", line.w2, { onChange(line.copy(w2 = it)) }, Modifier.weight(1f))
-            IntField("H2", line.h2, { onChange(line.copy(h2 = it)) }, Modifier.weight(1f))
-            IntField("Qty", line.qty, { onChange(line.copy(qty = it)) }, Modifier.weight(0.85f))
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("SQM ${SqmCalc.fmt3(m.sqm1)}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-            Text("Total ${SqmCalc.fmt3(m.totalSqm)}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-            if (m.sqm2 > 0) Text("SQM2 ${SqmCalc.fmt3(m.sqm2)} · Tot ${SqmCalc.fmt3(m.totalSqm2)}", style = MaterialTheme.typography.bodySmall)
-            Text("LM ${SqmCalc.fmt3(m.lm1 + m.lm2)}", style = MaterialTheme.typography.bodySmall)
-        }
-        if (section != null) {
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            KvText("SQM", SqmCalc.fmt3(m.sqm1))
+            KvText("Total SQM", SqmCalc.fmt3(m.totalSqm))
+            if (showPrice) {
+                Spacer(Modifier.weight(1f))
                 DoubleField(
-                    "Rate /sqm",
-                    line.rateOverride ?: PricingCalc.effectiveRate(line, section),
-                    { v -> onChange(line.copy(rateOverride = v)) },
-                    Modifier.weight(1f),
+                    "Price /SQM ($currency)",
+                    line.price,
+                    { v -> onChange(line.copy(price = v)) },
+                    Modifier.width(118.dp),
                 )
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "Value ${proglass.core.Money.fmt(PricingCalc.lineValue(line, section), currency)}",
-                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        if (line.rateOverride != null) "Manual rate" else "Group auto rate (tap rate to override)",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (line.rateOverride != null) {
-                    TextButton(onClick = { onChange(line.copy(rateOverride = null)) }) { Text("Auto") }
-                }
+                Text(
+                    "Total ${proglass.core.Money.fmt(ManualPricing.lineValue(line), currency)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun KvText(label: String, value: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("$label ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
     }
 }
 

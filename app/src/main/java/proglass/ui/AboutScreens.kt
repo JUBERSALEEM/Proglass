@@ -85,6 +85,9 @@ fun AboutScreen(
     val scope = rememberCoroutineScope()
     var currencyText by remember(store.currency) { mutableStateOf(store.currency) }
     var taxText by remember(store.defaultTaxPercent) { mutableStateOf(store.defaultTaxPercent.toString()) }
+    var companyNameText by remember(store.companyName) { mutableStateOf(store.companyName) }
+    var companyLocationText by remember(store.companyLocation) { mutableStateOf(store.companyLocation) }
+    var companyTrnText by remember(store.companyTrn) { mutableStateOf(store.companyTrn) }
 
     LegalScaffold(title = "About ProGlass", onBack = onBack) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
@@ -104,9 +107,9 @@ fun AboutScreen(
             Spacer(Modifier.height(6.dp))
             listOf(
                 "Inquiry — capture customer enquiries and glass sizes (W1/H1/W2/H2/Qty) with automatic SQM. No pricing in inquiries, by design.",
-                "Proforma Invoice — Step 4 pricing estimator (SGU/DGU/LAM/DGU+LAM), Step 5 dimension grid with billed-SQM rules, Step 6 other charges & wastage.",
+                "Proforma Invoice — Step 4 spec generator (SGU/DGU/LAM/DGU+LAM builds, no price maths), Step 5 single-row dimension grid with manual Price per SQM, Step 6 other charges & wastage. Documents print as professional A4 pages.",
                 "Cutting optimization — the desktop guillotine engine ported to Android: house margins, kerf, rotation, multi-strategy search, remnants and cut lists.",
-                "Documents — Excel (.xlsx), CSV and PDF export for inquiries, proformas and cut lists. Import Excel/CSV glass sizes; SQM is always recalculated on-device.",
+                "Documents — Excel (.xlsx), CSV and professional A4 PDF export for inquiries, proformas and cut lists, with an identical on-screen A4 preview. Import Excel/CSV glass sizes; SQM is always recalculated on-device.",
                 "Fully offline — no account, no ads, no analytics. Your documents never leave this device unless you share or save them yourself.",
             ).forEach {
                 Row(Modifier.padding(vertical = 3.dp)) {
@@ -133,11 +136,35 @@ fun AboutScreen(
                 modifier = Modifier.fillMaxWidth(), singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             )
+            Spacer(Modifier.height(12.dp))
+            Text("Company letterhead (printed on A4 PDFs)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = companyNameText,
+                onValueChange = { companyNameText = it },
+                label = { Text("Company name (blank = ProGlass)") },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = companyLocationText,
+                onValueChange = { companyLocationText = it },
+                label = { Text("Company location / address line") },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = companyTrnText,
+                onValueChange = { companyTrnText = it },
+                label = { Text("TRN / VAT number") },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+            )
             Spacer(Modifier.height(8.dp))
             Button(onClick = {
                 scope.launch {
                     store.setCurrency(currencyText.ifBlank { "AED" })
                     store.setDefaultTaxPercent(taxText.toDoubleOrNull() ?: 5.0)
+                    store.setCompany(companyNameText, companyLocationText, companyTrnText)
                 }
             }, modifier = Modifier.fillMaxWidth()) { Text("Save defaults") }
         }

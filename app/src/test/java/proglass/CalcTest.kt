@@ -1,14 +1,13 @@
 package proglass
 
 import proglass.core.LineCalc
-import proglass.core.PricingCalc
+import proglass.core.ManualPricing
 import proglass.core.SqmCalc
 import proglass.model.ChargeState
 import proglass.model.GlassLine
 import proglass.model.GlassTypes
-import proglass.model.PricingSection
+import proglass.model.SpecSection
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CalcTest {
@@ -32,44 +31,31 @@ class CalcTest {
     }
 
     @Test
-    fun sguRateMatchesReferenceFormula() {
-        // SGU: (46 / 0.85 + 15 + 25) * 1.15 = 108.24 (reference defaults).
-        val sec = PricingSection(
-            glassType = GlassTypes.SGU, price1 = 46.0, cuttingCost = 15.0,
-            temperingCost = 25.0, yieldFactor = 0.85, marginPercent = 15.0,
+    fun manualPricingIsTotalSqmTimesPrice() {
+        // No calculated rates any more: Price is typed per row and
+        // Total Price = Total SQM x Price (money rounding).
+        val line = GlassLine(w1 = 1200, h1 = 1500, qty = 10, price = 100.0) // 18.0 SQM
+        assertEquals(1800.0, ManualPricing.lineValue(line), 1e-9)
+        assertEquals(0.0, ManualPricing.lineValue(line.copy(price = 0.0)), 1e-9)
+    }
+
+    @Test
+    fun specLabelGeneratedFromBuilds() {
+        // Step 4 is now only a spec generator.
+        val sgu = SpecSection(glassType = GlassTypes.SGU, pane1Build = "6mm Clear FT")
+        assertEquals("6mm Clear FT", sgu.generatedSpecLabel)
+        val dgu = SpecSection(
+            glassType = GlassTypes.DGU, pane1Build = "6mm Clear FT",
+            pane2Build = "6mm Bronze FT", spacer = "12mm ASP",
         )
-        assertEquals(94.12, PricingCalc.basis(sec), 1e-9)
-        assertEquals(108.24, PricingCalc.estimatedRate(sec), 1e-9)
-    }
-
-    @Test
-    fun dguRateMatchesReferenceWorkedExample() {
-        // Reference worked example: (25 + 25)/0.85 + 45 spacer = 103.82 basis; x1.15 = 119.39.
-        val sec = PricingSection(
-            glassType = GlassTypes.DGU, price1 = 25.0, price2 = 25.0, spacerPrice = 45.0,
-            yieldFactor = 0.85, marginPercent = 15.0,
+        assertEquals("6mm Clear FT + 12mm ASP + 6mm Bronze FT", dgu.generatedSpecLabel)
+        val lam = SpecSection(
+            glassType = GlassTypes.LAM, pane1Build = "6mm Clear",
+            pane2Build = "6mm Clear", interlayer = "PVB",
         )
-        assertEquals(103.82, PricingCalc.basis(sec), 0.001)
-        assertEquals(119.39, PricingCalc.estimatedRate(sec), 0.001)
-    }
-
-    @Test
-    fun surchargeAppliesAtFourSqmOrMore() {
-        val sec = PricingSection(glassType = GlassTypes.SGU, price1 = 46.0, surchargePercent = 10.0)
-        val small = GlassLine(w1 = 1200, h1 = 1500, qty = 1) // 1.8 SQM
-        val big = GlassLine(w1 = 2000, h1 = 2000, qty = 1)   // 4.0 SQM
-        assertEquals(PricingCalc.baseRate(sec), PricingCalc.effectiveRate(small, sec), 1e-9)
-        assertEquals(PricingCalc.surchargeRate(sec), PricingCalc.effectiveRate(big, sec), 1e-9)
-        // Manual row rate always wins.
-        assertEquals(200.0, PricingCalc.effectiveRate(big.copy(rateOverride = 200.0), sec), 1e-9)
-    }
-
-    @Test
-    fun yieldWarningAndFallback() {
-        val sec = PricingSection(glassType = GlassTypes.SGU, price1 = 46.0, yieldFactor = 0.0)
-        assertTrue(PricingCalc.yieldWarning(sec) != null)
-        // yield 0 falls back to 1.0 instead of dividing by zero.
-        assertEquals(46.0 + sec.cuttingCost + sec.temperingCost, PricingCalc.basis(sec), 0.01)
+        assertEquals("6mm Clear + PVB + 6mm Clear", lam.generatedSpecLabel)
+        // Manual label override wins over the generated one.
+        assertEquals("Custom label", dgu.copy(specLabel = "Custom label").displaySpecLabel)
     }
 
     @Test

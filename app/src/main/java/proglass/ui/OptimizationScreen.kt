@@ -117,7 +117,7 @@ fun OptimizationScreen(store: AppStore, onBack: () -> Unit) {
         val pi = store.proformas.firstOrNull { it.id == piId } ?: return
         pi.lines.filter { it.isValid }.forEach { l ->
             val sec = pi.sections.getOrNull(l.groupIndex)
-            val th = thicknessFromLabel(sec?.thicknessLabel.orEmpty())
+            val th = thicknessFromLabel(sec?.displaySpecLabel.orEmpty())
             pieces.add(PieceSpec(newId(), "${l.glassRef.ifBlank { "PI" }} ${l.w1}x${l.h1}", l.w1, l.h1, l.qty, th, ""))
             if (l.w2 > 0 && l.h2 > 0) pieces.add(PieceSpec(newId(), "${l.glassRef.ifBlank { "PI" }} ${l.w2}x${l.h2} P2", l.w2, l.h2, l.qty, th, ""))
         }
@@ -385,6 +385,7 @@ fun OptimizationScreen(store: AppStore, onBack: () -> Unit) {
                                 res,
                                 "Stocks: " + resultStocksCost.keys.joinToString(", "),
                                 "Goal: ${pattern.label()} · Rotation: $allowRotation · Split: $splitRule.name",
+                                store.companyName,
                             )
                         },
                     )

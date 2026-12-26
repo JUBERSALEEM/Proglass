@@ -12,7 +12,9 @@ in [`core/Calc.kt`](../app/src/main/java/proglass/core/Calc.kt).
 - **Total SQM:** `round3(panel SQM × Qty)`.
 - **Linear metres (LM):** `round3((W + H) / 1000 × perimeterFactor × Qty)`, factor default 2.
 
-## Step 4 — Pricing estimator (`PricingCalc`)
+## Step 4 — Spec generator (no price calculation)
+
+The desktop reference's Step 4 per-SQM pricing estimator has been **removed by design**: Step 4 only builds the pane specification (SGU/DGU/LAM/DGU+LAM) and generates the spec label. Prices are typed manually per row in Step 5 (`Price` per SQM; `Total Price = Total SQM × Price`), and Step 6 charges are manual-rate inputs. The reference formulas historically documented here (basis × (1+margin%), surcharge ≥ 4 SQM, yield fallback) no longer exist in the app.
 
 Cost basis first, then `rate = basis × (1 + margin%)`. Yield ≤ 0 falls back to 1.0 with a visible warning (reference BUG-40/41 behaviour).
 
@@ -63,7 +65,7 @@ subtotal before discount and tax.
 
 - **Excel:** workbook with `Items`, `Charges`, `Summary` sheets.
 - **CSV:** the full item grid (spec group, sizes, SQM/SQM2/LM inputs, rate, value).
-- **PDF:** client document — items, Step 4 pricing basis, Step 6 charges, totals, notes/terms.
+- **PDF:** professional A4 document — letterhead + reference box, client/project cards, specification tables with subtotals, grand spec band, Step 6 charges panel, financial waterfall, terms and signature cards (same layout as the on-screen A4 preview).
 - **Import** (per spec group): same size-only rule as inquiries; rates come from Step 4/surcharge rules.
 
 ### Optimization

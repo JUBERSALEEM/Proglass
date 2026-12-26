@@ -4,8 +4,7 @@ import proglass.model.ChargeState
 import proglass.model.ChargeTemplates
 import proglass.model.ChargeUnit
 import proglass.model.GlassLine
-import proglass.model.GlassTypes
-import proglass.model.PricingSection
+import proglass.model.SpecSection
 import proglass.model.ProformaInvoice
 import java.math.BigDecimal
 import java.math.MathContext
@@ -108,53 +107,17 @@ object LineCalc {
 }
 
 /**
- * Step 4 pricing estimator — formulas ported 1:1 from the reference
- * `PricingEstimatorViewModel` (CalculateSguRate / CalculateDguRate /
- * CalculateLamRate / DguLamParameters.CalculateRate) including the
- * "safe yield" fallback (yield <= 0 behaves as 1.0, with a warning).
+ * Manual row pricing (Step 5). There is deliberately NO per-SQM rate
+ * calculation anywhere in the app: the Price column is typed by the user
+ * per row and Total Price = Total SQM x Price (money rounding 2dp).
  */
-object PricingCalc {
-    fun safeYield(yield: Double): Double = if (yield <= 0.0) 1.0 else yield
+object ManualPricing {
+    /** Total Price for one row from its manually entered Price/SQM. */
+    fun lineValue(line: GlassLine): Double =
+        Money.round(SqmCalc.total(line.w1, line.h1, line.qty) * line.price)
 
-    fun yieldWarning(s: PricingSection): String? =
-        if (s.yieldFactor <= 0.0)
-            "Yield factor must be > 0 (currently ${s.yieldFactor}). Using 1.0 as fallback."
-        else null
-
-    /** Cost basis before margin (reference: CostBasisPerSqm). */
-    fun basis(s: PricingSection): Double = Money.round(
-        when (s.glassType) {
-            GlassTypes.DGU -> (s.price1 + s.price2) / safeYield(s.yieldFactor) + s.spacerPrice
-            GlassTypes.LAM -> (s.price1 + s.price2) / safeYield(s.yieldFactor) +
-                s.pvbRate + s.cuttingCost + s.temperingCost
-            GlassTypes.DGU_LAM -> (s.price1 + s.price3 + s.price3) / safeYield(s.yieldFactor) +
-                s.cuttingCost + s.temperingCost + s.interlayerPrice + s.spacerPrice
-            else -> s.price1 / safeYield(s.yieldFactor) + s.cuttingCost + s.temperingCost // SGU
-        }
-    )
-
-    /** Estimated sell rate per SQM = basis x (1 + margin%). */
-    fun estimatedRate(s: PricingSection): Double =
-        Money.round(basis(s) * (1.0 + s.marginPercent / 100.0))
-
-    /** Base rate pushed into Step 5 (manual override wins, like the reference). */
-    fun baseRate(s: PricingSection): Double =
-        if (s.hasManualBaseRate) Money.round(s.manualBaseRate!!) else estimatedRate(s)
-
-    /** Panels of 4 SQM or more are rated at base x (1 + surcharge%). */
-    fun effectiveRate(line: GlassLine, s: PricingSection): Double {
-        line.rateOverride?.let { if (it > 0) return Money.round(it) }
-        val base = baseRate(s)
-        val sqm1 = SqmCalc.panel(line.w1, line.h1)
-        return if (sqm1 >= 4.0) Money.round(base * (1.0 + s.surchargePercent / 100.0)) else base
-    }
-
-    fun surchargeRate(s: PricingSection): Double =
-        Money.round(baseRate(s) * (1.0 + s.surchargePercent / 100.0))
-
-    /** Reference row value: round2(billed pane-1 SQM x Qty x Rate). */
-    fun lineValue(line: GlassLine, s: PricingSection): Double =
-        Money.round(SqmCalc.total(line.w1, line.h1, line.qty) * effectiveRate(line, s))
+    /** Alias matching the document wording. */
+    fun totalPrice(line: GlassLine): Double = lineValue(line)
 }
 
 /** Aggregated Step 5 metrics — everything Step 6 charges are driven from. */
@@ -170,8 +133,8 @@ data class PiMetrics(
 )
 
 object PiCalc {
-    fun sectionOf(pi: ProformaInvoice, groupIndex: Int): PricingSection =
-        pi.sections.getOrNull(groupIndex) ?: pi.sections.firstOrNull() ?: PricingSection()
+    fun sectionOf(pi: ProformaInvoice, groupIndex: Int): SpecSection =
+        pi.sections.getOrNull(groupIndex) ?: pi.sections.firstOrNull() ?: SpecSection()
 
     fun metrics(pi: ProformaInvoice): PiMetrics {
         var s1 = 0.0; var s2 = 0.0; var l1 = 0.0; var l2 = 0.0; var pieces = 0; var value = 0.0
@@ -180,7 +143,7 @@ object PiCalc {
             val m = LineCalc.metrics(line, sec.perimeterFactor)
             s1 += m.totalSqm; s2 += m.totalSqm2; l1 += m.lm1; l2 += m.lm2
             if (line.isValid) pieces += line.qty
-            value += PricingCalc.lineValue(line, sec)
+            value += ManualPricing.lineValue(line)
         }
         return PiMetrics(
             totalSqm1 = SqmCalc.round3(s1), totalSqm2 = SqmCalc.round3(s2),
