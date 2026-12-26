@@ -50,6 +50,9 @@ jobs:
           echo "UNIT_TEST_SUMMARY $summary"
           echo "::notice title=Unit test results::$summary"
           echo "$summary" >> "$GITHUB_STEP_SUMMARY"
+          find app/build/test-results -type f 2>/dev/null | tr '\n' ' ' | cut -c1-380 | sed 's/^/::notice title=Test result files::/'
+          grep -h "<testsuite " app/build/test-results/testDebugUnitTest/*.xml 2>/dev/null | cut -c1-380 | tr '\n' ';' | sed 's/^/::notice title=Testsuite lines::/'
+          grep -E "Task :app:testDebugUnitTest|tests completed|No tests|BUILD" gradle-test-output.log | tail -3 | tr '\n' ';' | cut -c1-380 | sed 's/^/::notice title=Gradle test lines::/'
           exit $code
 
       - name: Upload test reports
