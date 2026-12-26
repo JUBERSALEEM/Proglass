@@ -368,7 +368,7 @@ fun InquiryEditorScreen(
     val onTableLineChange = remember(inquiryId) {
         { idx: Int, updated: GlassLine -> lines[idx] = updated }
     }
-    val onTableLineDelete = remember(inquiryId) {
+    val onTableLineDelete: (Int) -> Unit = remember(inquiryId) {
         { idx: Int -> lines.removeAt(idx) }
     }
 
