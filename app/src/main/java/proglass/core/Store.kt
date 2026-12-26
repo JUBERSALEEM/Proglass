@@ -37,9 +37,32 @@ fun yearStr(): String = SimpleDateFormat("yyyy", Locale.US).format(Date())
  * no backend cost. Writes are atomic (tmp file + rename) and happen on the
  * IO dispatcher. State is exposed as Compose snapshot state so every
  * screen recomposes immediately after a save.
+ *
+ * Phase 1 (DA-01/DA-02, RB-09): all file I/O is delegated to [StoreFile] —
+ * writes are serialised under a mutex (payload built inside the lock, so
+ * the newest state always wins), flushed + fsynced, then atomically renamed
+ * over the live file; the previous document is kept as a last-known-good
+ * backup; a corrupt live file is quarantined (preserved, never silently
+ * destroyed) and loading falls back to the backup before ever seeding
+ * fresh. See [StoreFile] for the on-disk layout. Older files (schema
+ * version 1, written but previously never read) load unchanged — parsing
+ * below is untouched by Phase 1.
  */
 class AppStore(context: Context) {
-    private val file = File(context.applicationContext.filesDir, "proglass-store.json")
+    /** Crash-safe persistence engine backing this store (Phase 1). */
+    private val storeFile = StoreFile(context.applicationContext.filesDir, "proglass-store.json")
+
+    /** The live store document (diagnostics; all I/O goes via [storeFile]). */
+    val file: File get() = storeFile.file
+
+    /**
+     * Set when [load] recovered from the backup copy or found corrupt data
+     * that had to be quarantined (Phase 1, DA-01). Diagnostic-only for now;
+     * the UI will surface it in a later phase. Corrupt files are preserved
+     * on disk — see [StoreFile.LoadOutcome.quarantined].
+     */
+    @Volatile var loadWarning: String? = null
+        private set
 
     var inquiries by mutableStateOf<List<Inquiry>>(emptyList())
         private set
@@ -74,33 +97,58 @@ class AppStore(context: Context) {
 
     suspend fun load() {
         withContext(Dispatchers.IO) {
-            if (!file.exists()) {
-                seedDefaults()
-                persistLocked()
-            } else {
-                runCatching {
-                    val root = JSONObject(file.readText())
-                    currency = root.optString("currency", "AED").ifBlank { "AED" }
-                    defaultTaxPercent = root.optDouble("defaultTaxPercent", 5.0)
-                    termsAccepted = root.optBoolean("termsAccepted", false)
-                    companyName = root.optString("companyName")
-                    companyLocation = root.optString("companyLocation")
-                    companyTrn = root.optString("companyTrn")
-                    inquiries = parseInquiries(root.optJSONArray("inquiries"))
-                    proformas = parseProformas(root.optJSONArray("proformas"))
-                    stocks = parseStocks(root.optJSONArray("stocks"))
-                    if (stocks.isEmpty()) stocks = defaultStocks()
-                    companies = parseCompanies(root.optJSONArray("companies"))
-                    lpos = parseLpos(root.optJSONArray("lpos"))
-                    userProfile = parseProfile(root.optJSONObject("userProfile"))
-                    themeMode = root.optString("themeMode", "Clay").let { if (it == "Business") "Business" else "Clay" }
-                }.onFailure {
-                    // Corrupt/legacy file: start clean rather than crash-loop.
+            // Phase 1 (DA-01): never silently wipe. StoreFile tries the live
+            // file, then the last-known-good backup (restoring the live file
+            // from it); only when nothing parses are files quarantined —
+            // preserved on disk, never deleted — and a fresh store seeded.
+            // Parsing itself (applyRoot + the parse* helpers) is unchanged,
+            // so older files still load exactly as before.
+            // The parse lambda applies the document as a trial: structural
+            // failures (not just JSON syntax) also fall back to the backup.
+            // applyRoot assigns every field unconditionally, so a failed
+            // trial leaves no half-applied state behind.
+            when (val outcome = storeFile.load { text -> JSONObject(text).also { applyRoot(it) } }) {
+                is StoreFile.LoadOutcome.Empty -> {
+                    if (outcome.quarantined.isNotEmpty()) {
+                        loadWarning = "The saved data file was damaged and could not be read. " +
+                            "It has been kept safely on this device for recovery; the app started with a fresh store."
+                    }
                     seedDefaults()
+                    persistLocked()
+                }
+                is StoreFile.LoadOutcome.Loaded -> {
+                    // State was already applied by the trial parse above.
+                    if (outcome.fromBackup) {
+                        loadWarning = "The saved data file was damaged. Your business data was " +
+                            "recovered automatically from the backup copy; the damaged file was kept for recovery."
+                    }
                 }
             }
             loaded = true
         }
+    }
+
+    /**
+     * Applies a parsed document to in-memory state. Every field is assigned
+     * unconditionally, so a failure mid-way cannot leave a half-applied
+     * state behind (the caller falls back to the backup, and seeding on the
+     * Empty path overwrites everything anyway).
+     */
+    private fun applyRoot(root: JSONObject) {
+        currency = root.optString("currency", "AED").ifBlank { "AED" }
+        defaultTaxPercent = root.optDouble("defaultTaxPercent", 5.0)
+        termsAccepted = root.optBoolean("termsAccepted", false)
+        companyName = root.optString("companyName")
+        companyLocation = root.optString("companyLocation")
+        companyTrn = root.optString("companyTrn")
+        inquiries = parseInquiries(root.optJSONArray("inquiries"))
+        proformas = parseProformas(root.optJSONArray("proformas"))
+        stocks = parseStocks(root.optJSONArray("stocks"))
+        if (stocks.isEmpty()) stocks = defaultStocks()
+        companies = parseCompanies(root.optJSONArray("companies"))
+        lpos = parseLpos(root.optJSONArray("lpos"))
+        userProfile = parseProfile(root.optJSONObject("userProfile"))
+        themeMode = root.optString("themeMode", "Clay").let { if (it == "Business") "Business" else "Clay" }
     }
 
     private fun seedDefaults() {
@@ -378,7 +426,20 @@ class AppStore(context: Context) {
     // ── Persistence ──────────────────────────────────────────────────────────
     private suspend fun persist() = withContext(Dispatchers.IO) { persistLocked() }
 
-    private fun persistLocked() {
+    /**
+     * Saves current state through [StoreFile] (Phase 1, DA-02/RB-09):
+     * writes are serialised under a mutex, the JSON payload is built
+     * *inside* the lock so the newest state always wins (no lost updates),
+     * the previous document is kept as the last-known-good backup, and the
+     * replacement is atomic + fsynced — an interrupted write leaves the
+     * previous good document in place. I/O failures propagate to the caller
+     * after the tmp file has been cleaned up.
+     */
+    private suspend fun persistLocked() {
+        storeFile.saveAtomically { buildRoot().toString() }
+    }
+
+    private fun buildRoot(): JSONObject {
         val root = JSONObject()
         root.put("version", 1)
         root.put("currency", currency)
@@ -394,12 +455,7 @@ class AppStore(context: Context) {
         root.put("lpos", lposJson(lpos))
         root.put("userProfile", profileJson(userProfile))
         root.put("themeMode", themeMode)
-        val tmp = File(file.parentFile, "proglass-store.tmp")
-        tmp.writeText(root.toString())
-        if (!tmp.renameTo(file)) {
-            file.writeText(tmp.readText())
-            tmp.delete()
-        }
+        return root
     }
 
     companion object {
