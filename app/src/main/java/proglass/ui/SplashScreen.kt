@@ -1,4 +1,9 @@
 package proglass.ui
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.text.font.FontWeight
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -70,54 +75,118 @@ fun BrandMark(size: Float = 120f, progress: Float = 1f, modifier: Modifier = Mod
 
 /**
  * Launch animation: glass panes converge into the brand mark, the
- * ProGlass wordmark rises, and a teal progress shimmer runs.
- * Total ~2 seconds, then [onFinished] hands over to the app.
+ * ProGlass wordmark rises beneath it, the feature pill fades in, and a
+ * teal progress shimmer runs. ~2.1 seconds, then [onFinished].
  */
 @Composable
 fun SplashScreen(onFinished: () -> Unit) {
     val pane = remember { Animatable(0f) }
-    val text = remember { Animatable(0f) }
+    val textA = remember { Animatable(0f) }
+    val tagA = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         launch { pane.animateTo(1f, tween(1100, easing = FastOutSlowInEasing)) }
         launch {
-            delay(350)
-            text.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
+            delay(320)
+            textA.animateTo(1f, tween(650, easing = FastOutSlowInEasing))
         }
-        delay(1900)
+        launch {
+            delay(620)
+            tagA.animateTo(1f, tween(600, easing = FastOutSlowInEasing))
+        }
+        delay(2100)
         onFinished()
     }
     Box(
         Modifier.fillMaxSize().background(
             Brush.verticalGradient(listOf(Brand.Navy, Color(0xFF081A2E)))
         ),
-        contentAlignment = Alignment.Center,
     ) {
+        // Decorative glass glows + faint floating panes.
+        Canvas(Modifier.fillMaxSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(Brand.Teal.copy(alpha = 0.20f), Color.Transparent),
+                    center = Offset(size.width * 0.88f, size.height * 0.10f),
+                    radius = size.minDimension * 0.42f,
+                ),
+                center = Offset(size.width * 0.88f, size.height * 0.10f),
+                radius = size.minDimension * 0.42f,
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(Brand.NavyLight.copy(alpha = 0.28f), Color.Transparent),
+                    center = Offset(size.width * 0.08f, size.height * 0.94f),
+                    radius = size.minDimension * 0.48f,
+                ),
+                center = Offset(size.width * 0.08f, size.height * 0.94f),
+                radius = size.minDimension * 0.48f,
+            )
+            val deco = listOf(
+                Triple(0.15f, 0.16f, 34f), Triple(0.85f, 0.32f, 26f),
+                Triple(0.09f, 0.60f, 22f), Triple(0.79f, 0.73f, 42f),
+                Triple(0.29f, 0.88f, 20f),
+            )
+            deco.forEach { (fx, fy, s) ->
+                val pivot = Offset(size.width * fx, size.height * fy)
+                withTransform({ rotate(25f, pivot = pivot) }) {
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.05f),
+                        topLeft = Offset(pivot.x - s / 2f, pivot.y - s / 2f),
+                        size = androidx.compose.ui.geometry.Size(s, s),
+                        cornerRadius = CornerRadius(s * 0.22f, s * 0.22f),
+                    )
+                }
+            }
+        }
+
         Column(
+            Modifier.fillMaxSize().padding(horizontal = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.padding(24.dp),
+            verticalArrangement = Arrangement.Center,
         ) {
-            BrandMark(size = 150f, progress = pane.value)
+            BrandMark(size = 164f, progress = pane.value)
+            Spacer(Modifier.height(26.dp))
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.alpha(text.value),
+                modifier = Modifier
+                    .alpha(textA.value)
+                    .offset(y = (18 * (1f - textA.value)).dp),
             ) {
                 Text(
-                    "ProGlass", color = Color.White, fontSize = 34.sp,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    "ProGlass",
+                    color = Color.White, fontSize = 38.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.5.sp,
                 )
-                Text(
-                    "Inquiry · Proforma Invoice · Optimization",
-                    color = Brand.GlassLight, fontSize = 14.sp,
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    Modifier.width(52.dp).height(3.dp)
+                        .background(Brand.Teal, RoundedCornerShape(2.dp)),
                 )
+                Spacer(Modifier.height(12.dp))
                 Text(
                     "Glass industry companion app",
-                    color = Color(0xFF8FB4CC), fontSize = 12.sp,
+                    color = Brand.GlassLight.copy(alpha = 0.9f),
+                    fontSize = 14.sp, letterSpacing = 0.4.sp,
                 )
             }
+            Spacer(Modifier.height(18.dp))
             Box(
-                Modifier.width(180.dp).height(5.dp).alpha(text.value),
+                Modifier
+                    .alpha(tagA.value)
+                    .offset(y = (14 * (1f - tagA.value)).dp)
+                    .background(Color.White.copy(alpha = 0.10f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
+                Text(
+                    "Inquiry · Proforma · Optimization",
+                    color = Color.White.copy(alpha = 0.92f),
+                    fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.6.sp,
+                )
+            }
+            Spacer(Modifier.height(34.dp))
+            Box(Modifier.width(200.dp).alpha(textA.value)) {
                 LinearProgressIndicator(
                     progress = { pane.value },
                     modifier = Modifier.fillMaxWidth().height(5.dp),
@@ -125,23 +194,22 @@ fun SplashScreen(onFinished: () -> Unit) {
                     trackColor = Color.White.copy(alpha = 0.18f),
                 )
             }
+            Spacer(Modifier.height(10.dp))
             Text(
                 "Loading your workspace…",
-                color = Color(0xFF8FB4CC).copy(alpha = 0.4f + 0.6f * text.value),
+                color = Color(0xFF8FB4CC).copy(alpha = 0.45f + 0.55f * textA.value),
                 fontSize = 12.sp,
             )
         }
-        // soft glow dot bottom
-        Canvas(Modifier.fillMaxSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(Brand.Teal.copy(alpha = 0.22f), Color.Transparent),
-                    center = Offset(size.width * 0.85f, size.height * 0.92f),
-                    radius = size.minDimension * 0.45f,
-                ),
-                radius = size.minDimension * 0.45f,
-                center = Offset(size.width * 0.85f, size.height * 0.92f),
-            )
-        }
+
+        Text(
+            "Version $APP_VERSION_LABEL · Made for the glass industry",
+            color = Color.White.copy(alpha = 0.45f),
+            fontSize = 11.sp,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 30.dp)
+                .alpha(tagA.value),
+        )
     }
 }

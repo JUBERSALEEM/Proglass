@@ -81,7 +81,6 @@ fun OptimizationScreen(store: AppStore, onBack: () -> Unit) {
             add(PieceSpec(newId(), "1200x1500", 1200, 1500, 10, 6, "Clear"))
         }
     }
-    var showOptSettings by remember { mutableStateOf(false) }
     var allowRotation by remember { mutableStateOf(true) }
     var pattern by remember { mutableStateOf(PlatePattern.YIELD) }
     var splitRule by remember { mutableStateOf(SplitRule.AREA_FIT) }
@@ -240,31 +239,33 @@ fun OptimizationScreen(store: AppStore, onBack: () -> Unit) {
 
             // ══ Settings ══
             GlassCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "Optimizer settings",
-                        Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    IconButton(onClick = { showOptSettings = !showOptSettings }) {
-                        Icon(
-                            if (showOptSettings) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                            contentDescription = if (showOptSettings) "Hide optimizer settings" else "Show optimizer settings",
-                        )
-                    }
-                }
-                if (showOptSettings) {
+                SectionTitle("Optimizer settings")
                 ToggleRow("Allow rotation (90°)", allowRotation) { allowRotation = it }
                 ToggleRow("Multi-strategy search (recommended)", multiStart) { multiStart = it }
                 Spacer(Modifier.height(8.dp))
-                Text("Winning-plan goal (PlatePattern)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                ChipSelectRow(PlatePattern.entries.map { it.label() }, pattern.label()) { label ->
-                    pattern = PlatePattern.entries.first { it.label() == label }
-                }
+                ClayDropdown(
+                    label = "Winning-plan goal",
+                    value = pattern.label(),
+                    options = PlatePattern.entries.map { it.label() },
+                    onSelect = { label -> pattern = PlatePattern.entries.first { it.label() == label } },
+                )
                 Spacer(Modifier.height(8.dp))
-                Text("Guillotine split rule", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                ChipSelectRow(listOf("AREA_FIT", "LONG_AXIS_FIRST", "SHORT_AXIS_FIRST"), splitRule.name) { splitRule = SplitRule.valueOf(it) }
+                ClayDropdown(
+                    label = "Guillotine split rule",
+                    value = when (splitRule) {
+                        SplitRule.AREA_FIT -> "Area fit"
+                        SplitRule.LONG_AXIS_FIRST -> "Long axis first"
+                        SplitRule.SHORT_AXIS_FIRST -> "Short axis first"
+                    },
+                    options = listOf("Area fit", "Long axis first", "Short axis first"),
+                    onSelect = { sel ->
+                        splitRule = when (sel) {
+                            "Long axis first" -> SplitRule.LONG_AXIS_FIRST
+                            "Short axis first" -> SplitRule.SHORT_AXIS_FIRST
+                            else -> SplitRule.AREA_FIT
+                        }
+                    },
+                )
                 Spacer(Modifier.height(8.dp))
                 ToggleRow("Custom margins (override house table)", customMarginsOn) { customMarginsOn = it }
                 if (customMarginsOn) {
@@ -285,7 +286,6 @@ fun OptimizationScreen(store: AppStore, onBack: () -> Unit) {
                         "House margins apply per thickness. Thick glass (≥9mm) uses LM/RM/BM 50mm, TM 0mm, breakout 50mm.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
                 }
             }
 

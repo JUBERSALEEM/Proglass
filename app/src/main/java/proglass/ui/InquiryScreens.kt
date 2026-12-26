@@ -343,6 +343,7 @@ fun InquiryEditorScreen(
     var receivedAt by remember { mutableStateOf(original?.receivedAt ?: todayStr()) }
     var notes by remember { mutableStateOf(original?.notes.orEmpty()) }
     var message by remember { mutableStateOf<String?>(null) }
+    var savedPopup by remember { mutableStateOf<String?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showPreview by remember { mutableStateOf(false) }
     var showOtherDetails by remember { mutableStateOf(false) }
@@ -388,6 +389,7 @@ fun InquiryEditorScreen(
             savedId = saved.id
             number = saved.number
             message = "Saved ${saved.number}"
+            savedPopup = "Inquiry ${saved.number} saved successfully."
             onSaved?.invoke(saved)
         }
     }
@@ -817,6 +819,10 @@ fun InquiryEditorScreen(
                 convertedPi = original?.convertedPiNumber.orEmpty(),
             )
         }
+    }
+
+    savedPopup?.let { msg ->
+        SaveSuccessDialog(title = "Inquiry Saved", message = msg) { savedPopup = null }
     }
 
     if (showDeleteConfirm) {

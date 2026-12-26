@@ -1,4 +1,14 @@
 package proglass.ui
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.text.style.TextAlign
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,7 +49,7 @@ import androidx.compose.ui.unit.dp
 import proglass.core.AppStore
 import kotlinx.coroutines.launch
 
-const val APP_VERSION_LABEL = "1.6.0"
+const val APP_VERSION_LABEL = "1.7.0"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,8 +79,58 @@ private fun LegalScaffold(title: String, onBack: () -> Unit, content: @Composabl
 @Composable
 private fun LegalSections(sections: List<Pair<String, String>>) {
     sections.forEach { (heading, body) ->
-        Text(heading, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-        Text(body, style = MaterialTheme.typography.bodyMedium)
+        GlassCard {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    heading,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(body, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+/** Tappable legal row (icon tile + title/subtitle + chevron) on the About page. */
+@Composable
+private fun LegalRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier.size(42.dp)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f), RoundedCornerShape(14.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(21.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(Icons.Filled.KeyboardArrowRight, contentDescription = "Open", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Label/value row used by the App information card. */
+@Composable
+private fun InfoKvRow(label: String, value: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 5.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.End)
     }
 }
 
@@ -88,19 +148,53 @@ fun AboutScreen(
     var companyNameText by remember(store.companyName) { mutableStateOf(store.companyName) }
     var companyLocationText by remember(store.companyLocation) { mutableStateOf(store.companyLocation) }
     var companyTrnText by remember(store.companyTrn) { mutableStateOf(store.companyTrn) }
+    var savedPopup by remember { mutableStateOf<String?>(null) }
 
     LegalScaffold(title = "About ProGlass", onBack = onBack) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-            BrandMark(size = 110f)
-            Text("ProGlass", style = MaterialTheme.typography.headlineMedium)
-            Text("Version $APP_VERSION_LABEL", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                "Glass inquiries, proforma invoices and cutting optimization —\nbuilt for glass fabricators, traders and project teams.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        GlassCard {
+            Column(
+                Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BrandMark(size = 92f)
+                Text("ProGlass", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Box(
+                    Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        "Version $APP_VERSION_LABEL",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Text(
+                    "Glass inquiries, proforma invoices and cutting optimization — built for glass fabricators, traders and project teams.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(2.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Offline-first", "No permissions", "No ads · No tracking").forEach { chip ->
+                        Box(
+                            Modifier.background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        ) {
+                            Text(
+                                chip,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.secondary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
         }
-        Spacer(Modifier.height(6.dp))
 
         GlassCard {
             SectionTitle("What ProGlass does")
@@ -174,30 +268,45 @@ fun AboutScreen(
                     store.setCurrency(currencyText.ifBlank { "AED" })
                     store.setDefaultTaxPercent(taxText.toDoubleOrNull() ?: 5.0)
                     store.setCompany(companyNameText, companyLocationText, companyTrnText)
+                    savedPopup = "Your preferences were saved."
                 }
             }, modifier = Modifier.fillMaxWidth()) { Text("Save defaults") }
         }
 
         GlassCard {
             SectionTitle("Legal & licences")
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = onOpenTerms, modifier = Modifier.fillMaxWidth()) { Text("Terms & Conditions of Use") }
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = onOpenPrivacy, modifier = Modifier.fillMaxWidth()) { Text("Privacy Policy") }
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = onOpenLicenses, modifier = Modifier.fillMaxWidth()) { Text("Open-source licences") }
+            Spacer(Modifier.height(4.dp))
+            LegalRow(Icons.Filled.Description, "Terms & Conditions of Use", "Rules for using ProGlass", onOpenTerms)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            LegalRow(Icons.Filled.Lock, "Privacy Policy", "How your data stays on this device", onOpenPrivacy)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            LegalRow(Icons.Filled.List, "Open-source licences", "Third-party components & licences", onOpenLicenses)
         }
 
         GlassCard {
             SectionTitle("App information")
-            Spacer(Modifier.height(6.dp))
-            Text("Package: com.proglass", style = MaterialTheme.typography.bodyMedium)
-            Text("Minimum Android: 8.0 (API 26) · Target: Android 15 (API 35)", style = MaterialTheme.typography.bodyMedium)
-            Text("Permissions: none. No internet connection is used by the app.", style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(4.dp))
+            InfoKvRow("Version", APP_VERSION_LABEL)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            InfoKvRow("Package", "com.proglass")
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            InfoKvRow("Android", "8.0+ (API 26) · Target 15 (API 35)")
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            InfoKvRow("Permissions", "None")
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            InfoKvRow("Internet", "Not used — fully offline")
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            InfoKvRow("Ads & analytics", "None")
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            InfoKvRow("Data storage", "On this device only")
+            Spacer(Modifier.height(8.dp))
             Text(
                 "ProGlass is an estimator and document tool. Always verify sizes, rates, taxes and cutting plans against your supplier sheets and local regulations before production or billing.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        savedPopup?.let { msg ->
+            SaveSuccessDialog(title = "Preferences Saved", message = msg) { savedPopup = null }
         }
         Text(
             "© ${java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)} ProGlass. All rights reserved.",
@@ -220,11 +329,13 @@ fun PrivacyScreen(onBack: () -> Unit) = LegalScaffold("Privacy Policy", onBack) 
 
 @Composable
 fun LicensesScreen(onBack: () -> Unit) = LegalScaffold("Open-source licences", onBack) {
-    Text(
-        "ProGlass is built entirely on free and open-source software and Android platform APIs. " +
-            "No paid SDKs, no ad networks and no analytics libraries are included.",
-        style = MaterialTheme.typography.bodyMedium,
-    )
+    GlassCard {
+        Text(
+            "ProGlass is built entirely on free and open-source software and Android platform APIs. " +
+                "No paid SDKs, no ad networks and no analytics libraries are included.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
     LegalSections(LICENSE_SECTIONS)
 }
 
@@ -278,7 +389,7 @@ val TERMS_SECTIONS: List<Pair<String, String>> = listOf(
     "5. Your data & device" to
         "Inquiries, invoices, stock sheets and plans are stored locally on your device. The App has no accounts and " +
         "performs no network communication. You are responsible for device security, backups, and for documents you " +
-        "choose to share or save. Uninstalling the App deletes its local data (subject to your device backup settings).",
+        "choose to share or save. Uninstalling the App permanently deletes its local data, and the App never backs up your data to any cloud service.",
     "6. Acceptable use" to
         "Do not use the App for unlawful purposes, to misrepresent prices or taxes, or to infringe third-party rights. " +
         "Customer names and project details you enter remain your responsibility.",
@@ -291,7 +402,19 @@ val TERMS_SECTIONS: List<Pair<String, String>> = listOf(
         "No paid services are required to use any feature.",
     "9. Changes & termination" to
         "We may update or discontinue features in future versions. You may stop using the App at any time by uninstalling it.",
-    "10. Contact" to
+    "10. Intellectual property" to
+        "The ProGlass name, logo and application code are protected by copyright and other applicable laws. " +
+        "Your business data, documents and designs that you create with the App remain yours. Open-source components " +
+        "bundled in the App remain under their respective licences (see Open-source licences).",
+    "11. Limitation of liability" to
+        "To the maximum extent permitted by applicable law, the developer's total liability arising from the App is " +
+        "limited to the greatest extent permitted by law — the App is provided free of charge — and in no event shall " +
+        "the developer be liable for indirect, special, incidental or consequential damages, including lost business, " +
+        "wasted glass or rework, caused by reliance on estimates, dimensions or cutting plans generated by the App.",
+    "12. Changes to these terms" to
+        "We may revise these terms in a future release. The version shown inside the App (About → Terms & Conditions) " +
+        "is the version that applies to that release. Continued use after an update means you accept the revised terms.",
+    "13. Contact" to
         "Questions about these terms: use the contact/support details shown on the app's store listing.",
 )
 
@@ -312,12 +435,20 @@ val PRIVACY_SECTIONS: List<Pair<String, String>> = listOf(
         "storage access. File access uses the Android Storage Access Framework and a FileProvider limited to the " +
         "App's own export cache.",
     "Data retained & deletion" to
-        "Your data remains until you delete individual records inside the App or uninstall the App. If your device " +
-        "cloud backup is enabled, Android may include the App's private files in your personal backup; you can " +
-        "exclude ProGlass from backup in system settings if you prefer.",
+        "Your data remains on this device until you delete individual records inside the App or uninstall the App. " +
+        "Cloud backup of app data is disabled, so your ProGlass data is never uploaded to a cloud backup service. " +
+        "Export and keep copies of any documents you need before uninstalling the App.",
     "Children" to
         "ProGlass is a business tool and is not directed at children. It contains no user-generated public content, " +
         "chat, or social features.",
+    "Data safety summary" to
+        "For app-store data-safety declarations: ProGlass collects no data and shares no data. All information entered " +
+        "in the App (inquiries, invoices, companies, stock sheets and cutting plans) is processed and stored locally " +
+        "on your device. The App has no accounts, so no account data is held by the developer.",
+    "Security" to
+        "Your data is kept in the App's private on-device storage, which other apps cannot access under normal Android " +
+        "permissions. The App makes no network connections, so your data cannot be intercepted or uploaded from within " +
+        "the App. Keep your device screen-lock enabled and its software updated to protect your documents.",
     "Changes" to
         "If this policy changes, the updated text will be shown inside the App (About → Privacy Policy) and on the " +
         "store listing before the new version is released.",

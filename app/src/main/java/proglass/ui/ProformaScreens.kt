@@ -210,6 +210,7 @@ fun ProformaEditorScreen(
     var termsText by remember { mutableStateOf(original?.terms.orEmpty()) }
     var step by remember { mutableStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
+    var savedPopup by remember { mutableStateOf<String?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
     val sections = remember(proformaId) {
@@ -257,6 +258,7 @@ fun ProformaEditorScreen(
             savedId = saved.id
             number = saved.number
             message = "Saved ${saved.number}"
+            savedPopup = "Proforma Invoice ${saved.number} saved successfully."
         }
     }
 
@@ -407,6 +409,10 @@ fun ProformaEditorScreen(
                         },
                         onSave = { doSave() },
                     )
+                }
+
+                savedPopup?.let { msg ->
+                    SaveSuccessDialog(title = "Proforma Saved", message = msg) { savedPopup = null }
                 }
 
                 message?.let {

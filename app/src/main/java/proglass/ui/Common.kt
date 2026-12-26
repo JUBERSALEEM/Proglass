@@ -1,4 +1,5 @@
 package proglass.ui
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
@@ -241,26 +242,36 @@ private fun PaneDropdowns(
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ClayDropdown(
-                label = "Thickness",
-                value = "${thicknessMm}mm",
-                options = proglass.model.GlassCatalog.THICKNESSES.map { "${it}mm" },
-                onSelect = { onChange(it.removeSuffix("mm").toIntOrNull() ?: thicknessMm, color, finish) },
+            // Thickness: pick from the catalogue or type any size (mm).
+            EditableDropdown(
+                label = "Thickness (mm)",
+                value = thicknessMm.toString(),
+                options = proglass.model.GlassCatalog.THICKNESSES.map { it.toString() },
+                onValueChange = { txt ->
+                    txt.filter { it.isDigit() }.toIntOrNull()?.let { onChange(it, color, finish) }
+                },
                 modifier = Modifier.weight(0.85f),
             )
-            ClayDropdown(
+            // Colour: pick from the catalogue or type any colour.
+            EditableDropdown(
                 label = "Colour",
                 value = color,
                 options = proglass.model.GlassCatalog.COLORS,
-                onSelect = { onChange(thicknessMm, it, finish) },
+                onValueChange = { onChange(thicknessMm, it, finish) },
                 modifier = Modifier.weight(1.1f),
             )
-            ClayDropdown(
+            // Finish: Annealed / Heat Strengthened (Half Temper) / FT / Heat Soak / None.
+            EditableDropdown(
                 label = "Finish",
-                value = finish.ifBlank { "None" },
-                options = proglass.model.GlassCatalog.FINISHES,
-                onSelect = { onChange(thicknessMm, color, if (it == "None") "" else it) },
-                modifier = Modifier.weight(0.75f),
+                value = proglass.model.GlassCatalog.FINISH_OPTIONS
+                    .firstOrNull { it.second == finish }?.first ?: finish.ifBlank { "None" },
+                options = proglass.model.GlassCatalog.FINISH_OPTIONS.map { it.first },
+                onValueChange = { txt ->
+                    val stored = proglass.model.GlassCatalog.FINISH_OPTIONS
+                        .firstOrNull { it.first == txt }?.second ?: txt.trim()
+                    onChange(thicknessMm, color, stored)
+                },
+                modifier = Modifier.weight(0.85f),
             )
         }
     }
@@ -271,11 +282,13 @@ private fun SpacerDropdowns(sec: proglass.model.SpecSection, onChange: (proglass
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Spacer", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ClayDropdown(
-                label = "Spacer size",
-                value = "${sec.spacerSizeMm}mm",
-                options = proglass.model.GlassCatalog.SPACER_SIZES.map { "${it}mm" },
-                onSelect = { onChange(sec.copy(spacerSizeMm = it.removeSuffix("mm").toIntOrNull() ?: sec.spacerSizeMm)) },
+            EditableDropdown(
+                label = "Spacer size (mm)",
+                value = sec.spacerSizeMm.toString(),
+                options = proglass.model.GlassCatalog.SPACER_SIZES.map { it.toString() },
+                onValueChange = { txt ->
+                    txt.filter { it.isDigit() }.toIntOrNull()?.let { onChange(sec.copy(spacerSizeMm = it)) }
+                },
                 modifier = Modifier.weight(1f),
             )
             ClayDropdown(
@@ -1046,7 +1059,7 @@ fun GlassLineTable(
                                 modifier = Modifier.width(DIM_W.dp),
                             )
                             CellTextField(
-                                value = line.qty.toString(), numeric = true,
+                                value = if (line.qty == 0) "" else line.qty.toString(), numeric = true,
                                 onValue = { onLineChange(globalIdx, line.copy(qty = it.toIntOrNull() ?: 0)) },
                                 modifier = Modifier.width(QTY_W.dp), bold = true, color = scheme.secondary,
                             )
@@ -1202,6 +1215,115 @@ fun DocumentPreviewDialog(title: String, onDismiss: () -> Unit, content: @Compos
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp),
                 ) { content() }
+            }
+        }
+    }
+}
+
+/**
+ * Dropdown that is also editable: tap the arrow to pick from [options],
+ * or just type a custom value (e.g. a non-standard thickness or colour).
+ * The field shows [value] verbatim and syncs external changes only while
+ * the field is not focused, so typing is never fought mid-edit.
+ */
+@Composable
+fun EditableDropdown(
+    label: String,
+    value: String,
+    options: List<String>,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var text by remember { mutableStateOf(value) }
+    var expanded by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(value) {
+        if (!focused && text != value) text = value
+    }
+    Box(modifier.heightIn(min = 48.dp)) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { raw ->
+                text = raw
+                onValueChange(raw)
+            },
+            label = { Text(label, maxLines = 1) },
+            modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            colors = clayFieldColors(),
+            trailingIcon = {
+                IconButton(onClick = { expanded = true }) {
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = "Show options")
+                }
+            },
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { opt ->
+                DropdownMenuItem(
+                    text = { Text(opt) },
+                    onClick = {
+                        text = opt
+                        onValueChange(opt)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** Animated "saved successfully" popup shown after a document save. */
+@Composable
+fun SaveSuccessDialog(title: String, message: String, onDismiss: () -> Unit) {
+    val scale = remember { androidx.compose.animation.core.Animatable(0.55f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        scale.animateTo(
+            1f,
+            androidx.compose.animation.core.spring(
+                dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+                stiffness = androidx.compose.animation.core.Spring.StiffnessLow,
+            ),
+        )
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    Modifier.size(68.dp)
+                        .graphicsLayer {
+                            scaleX = scale.value
+                            scaleY = scale.value
+                        }
+                        .background(MaterialTheme.colorScheme.secondary, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.Check, contentDescription = null,
+                        tint = Color.White, modifier = Modifier.size(36.dp),
+                    )
+                }
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(
+                    message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(4.dp))
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) { Text("OK", fontWeight = FontWeight.Bold) }
             }
         }
     }

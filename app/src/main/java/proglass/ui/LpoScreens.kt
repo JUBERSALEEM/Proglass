@@ -137,6 +137,7 @@ fun LpoEditorScreen(store: AppStore, lpoId: String?, onBack: () -> Unit) {
     var notes by remember { mutableStateOf(original?.notes.orEmpty()) }
     var termsText by remember { mutableStateOf(original?.terms.orEmpty()) }
     var message by remember { mutableStateOf<String?>(null) }
+    var savedPopup by remember { mutableStateOf<String?>(null) }
     var showDelete by remember { mutableStateOf(false) }
 
     fun snapshot(id: String = savedId ?: ""): LocalPurchaseOrder = LocalPurchaseOrder(
@@ -171,6 +172,7 @@ fun LpoEditorScreen(store: AppStore, lpoId: String?, onBack: () -> Unit) {
             savedId = saved.id
             number = saved.number
             message = "Saved ${saved.number}"
+            savedPopup = "LPO ${saved.number} saved successfully."
         }
     }
 
@@ -294,6 +296,9 @@ fun LpoEditorScreen(store: AppStore, lpoId: String?, onBack: () -> Unit) {
                 ProField("Notes", notes, { notes = it }, singleLine = false, minLines = 2)
             }
 
+            savedPopup?.let { msg ->
+                SaveSuccessDialog(title = "LPO Saved", message = msg) { savedPopup = null }
+            }
             message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
             Button(onClick = { doSave() }, modifier = Modifier.fillMaxWidth()) { Text("Save LPO") }
 

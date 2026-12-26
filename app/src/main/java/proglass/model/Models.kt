@@ -104,7 +104,7 @@ object GlassCatalog {
     /** Spacer widths (mm) — standard IG unit widths, not sheet thicknesses. */
     val SPACER_SIZES = listOf(6, 8, 9, 10, 12, 14, 15, 16, 18, 20, 22, 24, 25)
     /** Spacer families (stored values), kept separate from size. */
-    val SPACER_TYPES = listOf("Normal", "Black", "Warm Edge", "DPS")
+    val SPACER_TYPES = listOf("Normal", "Black", "Warm Edge", "DPS", "Stainless", "TPS", "Foam")
     /** Dropdown display labels for spacer types (display -> stored value).
      *  The dropdown reads "Normal (Silver)" while specifications print
      *  just "ASP" (see SpecSection.spacer) — never "Silver ASP". */
@@ -113,11 +113,24 @@ object GlassCatalog {
         "Black" to "Black",
         "Warm Edge" to "Warm Edge",
         "DPS" to "DPS",
+        "Stainless Steel" to "Stainless",
+        "TPS (Thermo Plastic)" to "TPS",
+        "Foam (Super Spacer)" to "Foam",
     )
     /** Laminate interlayers. */
     val INTERLAYERS = listOf("PVB", "SGP", "EVA")
-    /** Pane finishes (FT = fully tempered, HS = heat strengthened). */
-    val FINISHES = listOf("FT", "HS", "None")
+    /** Pane finishes (stored values): Annealed plain glass, HS = heat
+     *  strengthened (half temper), FT = fully tempered, HST = heat-soak
+     *  tested tempered glass, "" (None) = no treatment noted. */
+    val FINISHES = listOf("Annealed", "HS", "FT", "HST")
+    /** Finish dropdown display labels (display -> stored value). */
+    val FINISH_OPTIONS = listOf(
+        "Annealed" to "Annealed",
+        "Heat Strengthened (Half Temper)" to "HS",
+        "FT (Full Temper)" to "FT",
+        "Heat Soak Tested" to "HST",
+        "None" to "",
+    )
 
     fun paneBuild(thicknessMm: Int, color: String, finish: String): String =
         listOf("${thicknessMm}mm", color.trim(), finish.trim()).filter { it.isNotBlank() }.joinToString(" ")
@@ -199,6 +212,9 @@ data class SpecSection(
         "Black" -> "${spacerSizeMm}mm Black ASP"
         "Warm Edge" -> "${spacerSizeMm}mm Warm Edge"
         "DPS" -> "${spacerSizeMm}mm DPS"
+        "Stainless" -> "${spacerSizeMm}mm SS"
+        "TPS" -> "${spacerSizeMm}mm TPS"
+        "Foam" -> "${spacerSizeMm}mm Foam"
         else -> "${spacerSizeMm}mm ASP"
     }
 

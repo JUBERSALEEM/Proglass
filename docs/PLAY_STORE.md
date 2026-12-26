@@ -92,3 +92,56 @@ If Google asks about the file picker: files are opened/shared only when the user
 - Reply to review/user feedback from the same identity as the store contact email.
 
 > Cost note: every library used (AndroidX/Compose, Kotlin, coroutines) is free and open-source; the platform PDF and file-picker APIs need no licence. The only Play fee is the one-time developer account fee, outside this repo.
+
+
+## 8. Release readiness — updated for v1.7.0
+
+Technical compliance (verified in the app configuration):
+
+| Requirement | ProGlass status |
+|---|---|
+| Target API level (Play requires 35 for new apps/updates) | `targetSdk 35` ✓ |
+| 16 KB page-size devices | Pure Kotlin/JVM app — **no native (.so) libraries bundled**, so nothing to misalign ✓ |
+| Permissions | **None requested** (no INTERNET, storage, location, notifications) ✓ |
+| Cloud backup of user data | `android:allowBackup="false"` — data never leaves the device ✓ |
+| Ads / analytics / tracking SDKs | None bundled ✓ |
+| Foreground services, exact alarms, `QUERY_ALL_PACKAGES` | None used ✓ |
+| File access | Storage Access Framework + scoped FileProvider only — no broad storage permission ✓ |
+| App icon | Adaptive icon + legacy densities + 512×512 store icon (`assets/icon-512.png`) ✓ |
+
+Data safety form answers (Play Console → App content → Data safety):
+
+- **Does your app collect or share any user data?** No — select "No data collected" / "No data shared".
+- **Data types:** none. All entries (inquiries, proformas, companies, stock, plans) are processed and stored **on-device only**; there are no accounts and no network calls.
+- **Data encrypted in transit?** Not applicable — nothing is transmitted.
+- **Users can request data deletion?** Yes — records can be deleted inside the app, and uninstalling removes all app data. State this in the form notes.
+- **Independent security review?** No.
+
+Declarations:
+
+- **Ads:** "No, my app does not contain ads."
+- **Content rating:** Business/utility. No violence, sexual content, gambling, user-to-user communication, public user-generated content, or digital purchases. Documents are private and on-device, so the user-generated-content answers are "No".
+- **Target audience:** 18+ business users. The app is not designed for children (not in Families program).
+- **News / government / health declarations:** not applicable.
+- **Privacy policy URL (required, must be live):** after merging this branch to `main`, enable **Settings → Pages → Deploy from branch → `main` → `/docs`** in the GitHub repo. The policy is then served at `https://jubersaleem.github.io/Proglass/docs/PRIVACY_POLICY.html`. Paste that URL in Play Console. (The in-app About → Privacy Policy text is identical in substance.)
+
+Store listing copy (suggested):
+
+- **Short description (76/80):** Glass inquiries, proforma invoices & cutting optimization — fully offline.
+- **Full description:**
+
+> ProGlass is the offline companion for glass fabricators, traders and project teams — build customer inquiries, price proforma invoices and plan guillotine cutting layouts, all on your phone. No account, no ads, no tracking: your documents stay on your device until you choose to share or save them.
+>
+> INQUIRIES — Capture customer enquiries with automatic SQM calculation (0.5 m² minimum per panel), grouped under glass specifications (SGU / DGU / LAM / DGU+LAM). Add bulk rows or import sizes from Excel/CSV. Convert a confirmed inquiry into a proforma invoice in one tap.
+>
+> PROFORMA INVOICES — Step-by-step pricing: spec generator (thickness, colour, finish — annealed, heat-strengthened, FT, heat-soak — and spacer), dimension grid with manual Price per SQM, other charges, wastage, discount and tax. Print professional A4 PDFs or export Excel/CSV. Convert approved proformas into Local Purchase Orders (LPO).
+>
+> CUTTING OPTIMIZATION — The desktop guillotine engine, ported to Android: house margins by thickness, kerf, rotation, multi-strategy search, remnant reuse and step-by-step cut lists with sheet previews.
+>
+> COMPANIES & DOCUMENTS — Save suppliers and customers once, file every document under them, and keep a complete paper trail from inquiry to proforma to purchase order.
+>
+> 100% OFFLINE — No permissions, no internet, no ads, no analytics. Export and sharing are always under your control via the system file picker and share sheet.
+>
+> Note: ProGlass produces estimates and documents from your inputs — always verify sizes, rates and tax before production or billing.
+
+Release notes (v1.7.0): "Inquiry & proforma polish: editable spec dropdowns with new finishes and spacer types, saved-confirmation popups, SQM/LM header switch, a redesigned About/Legal section, and Play-readiness improvements (offline data guarantees)."

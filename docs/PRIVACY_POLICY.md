@@ -20,11 +20,19 @@ The App requests no Android permissions: no internet, no location, no contacts, 
 
 ## Data retained & deletion
 
-Your data remains until you delete individual records inside the App or uninstall the App. If your device cloud backup is enabled, Android may include the App's private files in your personal backup; you can exclude ProGlass from backup in system settings if you prefer.
+Your data remains on this device until you delete individual records inside the App or uninstall the App. Cloud backup of app data is disabled, so your ProGlass data is never uploaded to a cloud backup service. Export and keep copies of any documents you need before uninstalling the App.
 
 ## Children
 
 ProGlass is a business tool and is not directed at children. It contains no user-generated public content, chat, or social features.
+
+## Data safety summary
+
+For app-store data-safety declarations: ProGlass collects no data and shares no data. All information entered in the App (inquiries, invoices, companies, stock sheets and cutting plans) is processed and stored locally on your device. The App has no accounts, so no account data is held by the developer.
+
+## Security
+
+Your data is kept in the App's private on-device storage, which other apps cannot access under normal Android permissions. The App makes no network connections, so your data cannot be intercepted or uploaded from within the App. Keep your device screen-lock enabled and its software updated to protect your documents.
 
 ## Changes
 
