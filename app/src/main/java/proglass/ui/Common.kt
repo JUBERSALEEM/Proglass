@@ -18,6 +18,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -478,27 +488,23 @@ private fun formatDouble(v: Double): String =
 
 @Composable
 fun ChipSelectRow(options: List<String>, selected: String, onSelect: (String) -> Unit) {
+    // Single scrollable row — statuses (Received, Prepared, Sent …) stay
+    // on ONE row, centred spacing, compact for mobile.
     Row(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        // Wrap manually in chunks of 3 for small screens.
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            options.chunked(3).forEach { chunk ->
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    chunk.forEach { opt ->
-                        val isSel = opt == selected
-                        SuggestionChip(
-                            onClick = { onSelect(opt) },
-                            label = { Text(opt) },
-                            colors = if (isSel) SuggestionChipDefaults.suggestionChipColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                labelColor = MaterialTheme.colorScheme.onPrimary,
-                            ) else SuggestionChipDefaults.suggestionChipColors(),
-                        )
-                    }
-                }
-            }
+        options.forEach { opt ->
+            val isSel = opt == selected
+            SuggestionChip(
+                onClick = { onSelect(opt) },
+                label = { Text(opt, maxLines = 1) },
+                shape = RoundedCornerShape(12.dp),
+                colors = if (isSel) SuggestionChipDefaults.suggestionChipColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    labelColor = MaterialTheme.colorScheme.onPrimary,
+                ) else SuggestionChipDefaults.suggestionChipColors(),
+            )
         }
     }
 }
@@ -663,16 +669,56 @@ fun ExportBar(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { share("$baseName.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xlsx) }, Modifier.weight(1f)) { Text("Excel") }
-            Button(onClick = { share("$baseName.csv", "text/csv", { CsvIo.write(csv()).toByteArray(Charsets.UTF_8) }) }, Modifier.weight(1f)) { Text("CSV") }
-            Button(onClick = { share("$baseName.pdf", "application/pdf", pdf) }, Modifier.weight(1f)) { Text("PDF") }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { saveAs("$baseName.xlsx", xlsx) }, Modifier.weight(1f)) { Text("Save Excel") }
-            OutlinedButton(onClick = { saveAs("$baseName.csv", { CsvIo.write(csv()).toByteArray(Charsets.UTF_8) }) }, Modifier.weight(1f)) { Text("Save CSV") }
-            OutlinedButton(onClick = { saveAs("$baseName.pdf", pdf) }, Modifier.weight(1f)) { Text("Save PDF") }
+    // Popup-menu export: one button opens a professional dropdown list
+    // (share / save as × Excel / CSV / PDF) instead of six inline buttons.
+    var menuOpen by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.fillMaxWidth()) {
+            Button(
+                onClick = { menuOpen = true },
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Export / Share", fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.width(4.dp))
+                Icon(Icons.Filled.ArrowDropDown, contentDescription = "Open export menu")
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                fun pick(block: () -> Unit) { menuOpen = false; block() }
+                DropdownMenuItem(
+                    text = { Text("Share Excel (.xlsx)") },
+                    leadingIcon = { Icon(Icons.Filled.Share, null) },
+                    onClick = { pick { share("$baseName.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xlsx) } },
+                )
+                DropdownMenuItem(
+                    text = { Text("Share CSV") },
+                    leadingIcon = { Icon(Icons.Filled.Share, null) },
+                    onClick = { pick { share("$baseName.csv", "text/csv", { CsvIo.write(csv()).toByteArray(Charsets.UTF_8) }) } },
+                )
+                DropdownMenuItem(
+                    text = { Text("Share PDF") },
+                    leadingIcon = { Icon(Icons.Filled.Share, null) },
+                    onClick = { pick { share("$baseName.pdf", "application/pdf", pdf) } },
+                )
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text("Save Excel (.xlsx)…") },
+                    leadingIcon = { Icon(Icons.Filled.Save, null) },
+                    onClick = { pick { saveAs("$baseName.xlsx", xlsx) } },
+                )
+                DropdownMenuItem(
+                    text = { Text("Save CSV…") },
+                    leadingIcon = { Icon(Icons.Filled.Save, null) },
+                    onClick = { pick { saveAs("$baseName.csv", { CsvIo.write(csv()).toByteArray(Charsets.UTF_8) }) } },
+                )
+                DropdownMenuItem(
+                    text = { Text("Save PDF…") },
+                    leadingIcon = { Icon(Icons.Filled.Save, null) },
+                    onClick = { pick { saveAs("$baseName.pdf", pdf) } },
+                )
+            }
         }
         message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
@@ -729,5 +775,405 @@ fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+// ── Glass-line entry table (screenshot-style grid) ──────────────────────────
+// Dark header row, borderless editable cells, horizontally scrollable
+// calculated columns (SQM1/SQM2/LM1/LM2 via the Pane selector dropdown),
+// zebra rows and a red ✕ delete at the far right — maximum rows visible.
+
+@Composable
+private fun CellTextField(
+    value: String,
+    numeric: Boolean,
+    decimal: Boolean = false,
+    onValue: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    bold: Boolean = false,
+    color: Color = Color.Unspecified,
+    align: TextAlign = TextAlign.Center,
+) {
+    var text by remember(value) { mutableStateOf(value) }
+    var focused by remember { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
+    // Resync when the model changes externally (import / add-rows / duplicate).
+    androidx.compose.runtime.LaunchedEffect(value) {
+        if (decimal) {
+            val parsed = text.toDoubleOrNull() ?: 0.0
+            val model = value.toDoubleOrNull() ?: 0.0
+            if (parsed != model) text = value
+        } else if (numeric) {
+            val parsed = text.toIntOrNull() ?: 0
+            val model = value.toIntOrNull() ?: 0
+            if (parsed != model) text = value
+        } else if (text != value) {
+            text = value
+        }
+    }
+    Box(
+        modifier
+            .height(42.dp)
+            .border(0.dp, Color.Transparent)
+            .background(Color.Transparent)
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicTextField(
+            value = text,
+            onValueChange = { raw ->
+                val filtered = when {
+                    decimal -> raw.filter { it.isDigit() || it == '.' }.take(10)
+                    numeric -> raw.filter { it.isDigit() }.take(7)
+                    else -> raw
+                }
+                text = filtered
+                onValue(filtered)
+            },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                textAlign = align,
+                fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold,
+                color = if (color == Color.Unspecified) scheme.onSurface else color,
+            ),
+            keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text),
+            modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+            decorationBox = { inner ->
+                Box(
+                    Modifier.fillMaxWidth().height(42.dp)
+                        .border(
+                            width = if (focused) 1.5.dp else 1.dp,
+                            color = if (focused) scheme.primary.copy(alpha = 0.7f) else scheme.outlineVariant.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(8.dp),
+                        )
+                        .background(scheme.surface.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 6.dp),
+                    contentAlignment = if (align == TextAlign.Start) Alignment.CenterStart else Alignment.Center,
+                ) { inner() }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CellReadOnly(text: String, bold: Boolean = false, color: Color = Color.Unspecified, modifier: Modifier = Modifier) {
+    Box(modifier.height(42.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold,
+            color = if (color == Color.Unspecified) MaterialTheme.colorScheme.onSurface else color,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun CellHeader(text: String, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Center) {
+    Text(
+        text,
+        modifier = modifier.padding(horizontal = 4.dp, vertical = 9.dp),
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Bold,
+        color = Color.White,
+        textAlign = align,
+        maxLines = 1,
+    )
+}
+
+private val GLASS_REF_W = 104
+private val DIM_W = 54
+private val QTY_W = 46
+private val CALC_W = 66
+private val PRICE_W = 82
+private val TOTAL_W = 92
+private val DEL_W = 38
+
+/**
+ * Scrollable glass entry grid for one specification.
+ * [indexedLines] pairs each line with its index in the owner's full list.
+ * The Pane dropdown switches the calculated columns: SQM1/LM1 (W1×H1),
+ * SQM2/LM2 (W2×H2) or all of them.
+ */
+@Composable
+fun GlassLineTable(
+    indexedLines: List<Pair<Int, GlassLine>>,
+    showPrice: Boolean,
+    currency: String,
+    perimeterFactor: Int,
+    onLineChange: (Int, GlassLine) -> Unit,
+    onDelete: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var paneView by remember { mutableStateOf(0) } // 0 = Pane 1, 1 = Pane 2, 2 = All
+    val scrollState = rememberScrollState()
+    val scheme = MaterialTheme.colorScheme
+    val calcColumns: List<String> = when (paneView) {
+        1 -> listOf("SQM2", "TOTAL SQM2", "LM2")
+        2 -> listOf("SQM", "TOTAL SQM", "SQM2", "TOTAL SQM2", "LM1", "LM2")
+        else -> listOf("SQM", "TOTAL SQM", "LM1")
+    }
+    val totalWidthDp = GLASS_REF_W + DIM_W * 4 + QTY_W + CALC_W * calcColumns.size +
+        (if (showPrice) PRICE_W + TOTAL_W else 0) + DEL_W
+    Column(modifier) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                when (paneView) {
+                    1 -> "Showing Pane 2 · SQM2/LM2 (auto)"
+                    2 -> "Showing all panes · SQM & LM (auto)"
+                    else -> "Showing Pane 1 · SQM1/LM1 (auto)"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.onSurfaceVariant,
+            )
+            ClayDropdown(
+                label = "SQM / LM columns",
+                value = when (paneView) {
+                    1 -> "Pane 2 · SQM2/LM2"
+                    2 -> "All panes"
+                    else -> "Pane 1 · SQM1/LM1"
+                },
+                options = listOf("Pane 1 · SQM1/LM1", "Pane 2 · SQM2/LM2", "All panes"),
+                onSelect = { sel ->
+                    paneView = when (sel) {
+                        "Pane 2 · SQM2/LM2" -> 1
+                        "All panes" -> 2
+                        else -> 0
+                    }
+                },
+                modifier = Modifier.width(172.dp),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+
+        Column(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .border(1.dp, scheme.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(14.dp)),
+        ) {
+            Box(Modifier.horizontalScroll(scrollState)) {
+                Column(Modifier.width(totalWidthDp.dp)) {
+                    // Header
+                    Row(Modifier.fillMaxWidth().background(scheme.primary)) {
+                        CellHeader("GLASS REF", Modifier.width(GLASS_REF_W.dp), TextAlign.Start)
+                        CellHeader("W1", Modifier.width(DIM_W.dp))
+                        CellHeader("H1", Modifier.width(DIM_W.dp))
+                        CellHeader("W2", Modifier.width(DIM_W.dp))
+                        CellHeader("H2", Modifier.width(DIM_W.dp))
+                        CellHeader("QTY", Modifier.width(QTY_W.dp))
+                        calcColumns.forEach { c -> CellHeader(c, Modifier.width(CALC_W.dp)) }
+                        if (showPrice) {
+                            CellHeader("PRICE", Modifier.width(PRICE_W.dp))
+                            CellHeader("TOTAL", Modifier.width(TOTAL_W.dp))
+                        }
+                        CellHeader("", Modifier.width(DEL_W.dp))
+                    }
+                    if (indexedLines.isEmpty()) {
+                        Text(
+                            "No glass lines yet — tap “+ Add Glass Line”.",
+                            Modifier.padding(12.dp),
+                            style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                        )
+                    }
+                    indexedLines.forEachIndexed { rowIdx, (globalIdx, line) ->
+                        val m = proglass.core.LineCalc.metrics(line, perimeterFactor)
+                        val calcValues: List<Pair<String, Boolean>> = when (paneView) {
+                            1 -> listOf(
+                                proglass.core.SqmCalc.fmt3(m.sqm2) to false,
+                                proglass.core.SqmCalc.fmt3(m.totalSqm2) to true,
+                                proglass.core.SqmCalc.fmt3(m.lm2) to false,
+                            )
+                            2 -> listOf(
+                                proglass.core.SqmCalc.fmt3(m.sqm1) to false,
+                                proglass.core.SqmCalc.fmt3(m.totalSqm) to true,
+                                proglass.core.SqmCalc.fmt3(m.sqm2) to false,
+                                proglass.core.SqmCalc.fmt3(m.totalSqm2) to true,
+                                proglass.core.SqmCalc.fmt3(m.lm1) to false,
+                                proglass.core.SqmCalc.fmt3(m.lm2) to false,
+                            )
+                            else -> listOf(
+                                proglass.core.SqmCalc.fmt3(m.sqm1) to false,
+                                proglass.core.SqmCalc.fmt3(m.totalSqm) to true,
+                                proglass.core.SqmCalc.fmt3(m.lm1) to false,
+                            )
+                        }
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .background(if (rowIdx % 2 == 1) scheme.surfaceVariant.copy(alpha = 0.45f) else Color.Transparent)
+                                .border(width = 0.dp, color = Color.Transparent)
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CellTextField(
+                                value = line.glassRef, numeric = false,
+                                onValue = { onLineChange(globalIdx, line.copy(glassRef = it)) },
+                                modifier = Modifier.width(GLASS_REF_W.dp), align = TextAlign.Start,
+                            )
+                            CellTextField(line.w1.toString(), true, { onLineChange(globalIdx, line.copy(w1 = it.toIntOrNull() ?: 0)) }, Modifier.width(DIM_W.dp))
+                            CellTextField(line.h1.toString(), true, { onLineChange(globalIdx, line.copy(h1 = it.toIntOrNull() ?: 0)) }, Modifier.width(DIM_W.dp))
+                            CellTextField(line.w2.toString(), true, { onLineChange(globalIdx, line.copy(w2 = it.toIntOrNull() ?: 0)) }, Modifier.width(DIM_W.dp))
+                            CellTextField(line.h2.toString(), true, { onLineChange(globalIdx, line.copy(h2 = it.toIntOrNull() ?: 0)) }, Modifier.width(DIM_W.dp))
+                            CellTextField(
+                                line.qty.toString(), true,
+                                { onLineChange(globalIdx, line.copy(qty = it.toIntOrNull() ?: 0)) },
+                                Modifier.width(QTY_W.dp), bold = true, color = scheme.secondary,
+                            )
+                            calcValues.forEach { (v, b) ->
+                                CellReadOnly(v, bold = b, modifier = Modifier.width(CALC_W.dp))
+                            }
+                            if (showPrice) {
+                                CellTextField(
+                                    if (line.price == 0.0) "" else formatDouble(line.price), true, decimal = true,
+                                    { onLineChange(globalIdx, line.copy(price = it.toDoubleOrNull() ?: 0.0)) },
+                                    Modifier.width(PRICE_W.dp),
+                                )
+                                CellReadOnly(
+                                    proglass.core.num(proglass.core.ManualPricing.lineValue(line)),
+                                    bold = true, modifier = Modifier.width(TOTAL_W.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = { onDelete(globalIdx) },
+                                modifier = Modifier.width(DEL_W.dp).height(42.dp),
+                            ) {
+                                Icon(Icons.Filled.Close, contentDescription = "Delete row", tint = scheme.error, modifier = Modifier.size(17.dp))
+                            }
+                        }
+                        if (rowIdx < indexedLines.lastIndex) {
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(scheme.outlineVariant.copy(alpha = 0.45f)))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Dark stats bar (LINES · QTY · SQM P1 · SQM P2 · LM …) under an entry table. */
+@Composable
+fun DocStatsBar(stats: List<Pair<String, String>>, accentIndex: Int = 2) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.primary)
+            .padding(vertical = 10.dp, horizontal = 6.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        stats.forEachIndexed { i, (label, value) ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.75f), fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, maxLines = 1)
+                Text(
+                    value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (i == accentIndex) Color(0xFF37E0C8) else Color.White,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/** "+ Add Glass Line" pill + "+N rows" chip opening a count dialog
+ *  (type e.g. 25 → OK adds 25 empty rows under that specification). */
+@Composable
+fun AddGlassLineControls(
+    lineCount: Int,
+    onAddOne: () -> Unit,
+    onAddMany: (Int) -> Unit,
+) {
+    var showDialog by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+            onClick = onAddOne,
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+            modifier = Modifier.height(42.dp),
+        ) {
+            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Add Glass Line", fontWeight = FontWeight.SemiBold)
+        }
+        OutlinedButton(
+            onClick = { showDialog = true },
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.height(42.dp),
+        ) { Text("+N rows") }
+        Spacer(Modifier.weight(1f))
+        Text(
+            "$lineCount ${if (lineCount == 1) "line" else "lines"} · Auto SQM/LM",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (showDialog) {
+        AddRowsDialog(title = "Add glass rows", onDismiss = { showDialog = false }) { n ->
+            showDialog = false
+            onAddMany(n)
+        }
+    }
+}
+
+/** Count prompt: type a number (e.g. 25), press OK → that many empty rows. */
+@Composable
+fun AddRowsDialog(title: String, onDismiss: () -> Unit, onConfirm: (Int) -> Unit) {
+    var countText by remember { mutableStateOf("5") }
+    val count = countText.toIntOrNull()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("How many empty glass rows should be added under this specification?")
+                OutlinedTextField(
+                    value = countText,
+                    onValueChange = { countText = it.filter { c -> c.isDigit() }.take(3) },
+                    label = { Text("Rows to add") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = clayFieldColors(),
+                )
+                if (count != null && count > 0) {
+                    Text("$count empty row${if (count == 1) "" else "s"} will be added.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm((count ?: 1).coerceIn(1, 500)) },
+                enabled = count != null && count > 0,
+            ) { Text("OK — Add Rows") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** A4 document shown as a popup preview (PDF-preview pattern), not inline. */
+@Composable
+fun DocumentPreviewDialog(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.88f),
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 8.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                    IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, contentDescription = "Close preview") }
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)))
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp),
+                ) { content() }
+            }
+        }
     }
 }
