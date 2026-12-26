@@ -787,12 +787,12 @@ fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
 private fun CellTextField(
     value: String,
     numeric: Boolean,
-    decimal: Boolean = false,
     onValue: (String) -> Unit,
     modifier: Modifier = Modifier,
     bold: Boolean = false,
     color: Color = Color.Unspecified,
     align: TextAlign = TextAlign.Center,
+    decimal: Boolean = false,
 ) {
     var text by remember(value) { mutableStateOf(value) }
     var focused by remember { mutableStateOf(false) }
