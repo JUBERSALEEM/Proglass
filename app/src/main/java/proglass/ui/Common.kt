@@ -1028,9 +1028,11 @@ fun GlassLineTable(
                             }
                             if (showPrice) {
                                 CellTextField(
-                                    if (line.price == 0.0) "" else formatDouble(line.price), true, decimal = true,
-                                    { onLineChange(globalIdx, line.copy(price = it.toDoubleOrNull() ?: 0.0)) },
-                                    Modifier.width(PRICE_W.dp),
+                                    value = if (line.price == 0.0) "" else formatDouble(line.price),
+                                    numeric = true,
+                                    decimal = true,
+                                    onValue = { onLineChange(globalIdx, line.copy(price = it.toDoubleOrNull() ?: 0.0)) },
+                                    modifier = Modifier.width(PRICE_W.dp),
                                 )
                                 CellReadOnly(
                                     proglass.core.num(proglass.core.ManualPricing.lineValue(line)),
