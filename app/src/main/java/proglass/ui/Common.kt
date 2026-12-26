@@ -81,6 +81,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import proglass.core.CsvIo
+import proglass.core.InputSafety
 import proglass.core.LineCalc
 import proglass.core.ManualPricing
 import proglass.core.SqmCalc
@@ -485,13 +486,18 @@ fun IntField(label: String, value: Int, onValue: (Int) -> Unit, modifier: Modifi
 fun DoubleField(label: String, value: Double, onValue: (Double) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     var text by remember(label) { mutableStateOf(formatDouble(value)) }
     androidx.compose.runtime.LaunchedEffect(value) {
-        if ((text.toDoubleOrNull() ?: 0.0) != value) text = formatDouble(value)
+        if ((InputSafety.parseFiniteDouble(text) ?: 0.0) != value) text = formatDouble(value)
     }
     OutlinedTextField(
         value = text,
         onValueChange = { raw ->
-            text = raw.filter { it.isDigit() || it == '.' }
-            onValue(text.toDoubleOrNull() ?: 0.0)
+            // DA-17: reject over-long/multi-dot input wholesale and never let
+            // a non-finite parse (e.g. 400 digits → Infinity) into the model.
+            val filtered = raw.filter { it.isDigit() || it == '.' }
+            if (InputSafety.isAcceptableDecimalText(filtered)) {
+                text = filtered
+                onValue(InputSafety.parseFiniteDouble(text) ?: 0.0)
+            }
         },
         label = { Text(label, maxLines = 1) },
         modifier = modifier.heightIn(min = 48.dp),
@@ -503,8 +509,11 @@ fun DoubleField(label: String, value: Double, onValue: (Double) -> Unit, modifie
     )
 }
 
-private fun formatDouble(v: Double): String =
-    if (v == v.toLong().toDouble()) v.toLong().toString() else v.toString()
+private fun formatDouble(v: Double): String = when {
+    !v.isFinite() -> "0"
+    v == v.toLong().toDouble() -> v.toLong().toString()
+    else -> v.toString()
+}
 
 @Composable
 fun ChipSelectRow(options: List<String>, selected: String, onSelect: (String) -> Unit) {
@@ -847,8 +856,11 @@ private fun CellTextField(
                     numeric -> raw.filter { it.isDigit() }.take(7)
                     else -> raw
                 }
-                text = filtered
-                onValue(filtered)
+                // Reject a second decimal point instead of desyncing text/model (DA-17).
+                if (!decimal || filtered.count { it == '.' } <= 1) {
+                    text = filtered
+                    onValue(filtered)
+                }
             },
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyMedium.copy(

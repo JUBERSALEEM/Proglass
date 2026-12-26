@@ -378,7 +378,9 @@ object LineImport {
             val glassRef = cell(row, 0)
             val w1 = parseInt(cell(row, 1)); val h1 = parseInt(cell(row, 2))
             val w2 = parseInt(cell(row, 3)); val h2 = parseInt(cell(row, 4))
-            val qty = parseInt(cell(row, 5)).let { if (it <= 0) 1 else it }
+            // DA-03: blank/0/negative qty stays 0 here and is then skipped
+            // explicitly (counted below) — never silently fabricated as 1.
+            val qty = InputSafety.qtyOnLoad(parseInt(cell(row, 5)))
             if (w1 <= 0 || h1 <= 0 || qty <= 0 ||
                 w1 > 20_000 || h1 > 20_000 || w2 > 20_000 || h2 > 20_000
             ) {

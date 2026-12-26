@@ -18,8 +18,14 @@ import java.util.Locale
  *  - SQM / LM quantities: 3 decimals (SqmCalculator / GlassItemRow maths).
  */
 object Money {
+    /**
+     * Rounds to 2dp HALF_UP. Non-finite input (NaN/Infinity — only reachable
+     * from legacy/hostile data now that entry fields guard against it,
+     * Phase 2 DA-17) coerces to 0 instead of throwing, so rendering a
+     * document can never crash on a bad stored value.
+     */
     fun round(v: Double): Double =
-        BigDecimal.valueOf(v).setScale(2, RoundingMode.HALF_UP).toDouble()
+        if (v.isFinite()) BigDecimal.valueOf(v).setScale(2, RoundingMode.HALF_UP).toDouble() else 0.0
 
     fun fmt(v: Double, currency: String = ""): String {
         val s = String.format(Locale.US, "%,.2f", round(v))
@@ -69,13 +75,17 @@ object SqmCalc {
 
     fun linearMeters(w: Int, h: Int, perimeterFactor: Int, qty: Int): Double {
         if (w <= 0 || h <= 0 || qty <= 0) return 0.0
-        return round3((w + h) / 1000.0 * perimeterFactor * qty)
+        // Long sum: w+h as Int overflows for unvalidated huge values.
+        val meters = (w.toLong() + h.toLong()).toDouble() / 1000.0
+        return round3(meters * perimeterFactor.coerceAtLeast(0) * qty)
     }
 
+    /** Rounds to 3dp HALF_EVEN; non-finite input coerces to 0 (DA-17 defence in depth). */
     fun round3(v: Double): Double =
-        BigDecimal.valueOf(v).setScale(3, RoundingMode.HALF_EVEN).toDouble()
+        if (v.isFinite()) BigDecimal.valueOf(v).setScale(3, RoundingMode.HALF_EVEN).toDouble() else 0.0
 
-    fun fmt3(v: Double): String = String.format(Locale.US, "%.3f", v)
+    fun fmt3(v: Double): String =
+        if (v.isFinite()) String.format(Locale.US, "%.3f", v) else "0.000"
 }
 
 data class LineMetrics(
@@ -114,8 +124,12 @@ object LineCalc {
  */
 object ManualPricing {
     /** Total Price for one row from its manually entered Price/SQM. */
-    fun lineValue(line: GlassLine): Double =
-        Money.round(SqmCalc.total(line.w1, line.h1, line.qty) * line.price)
+    fun lineValue(line: GlassLine): Double {
+        // Legacy/hostile prices (negative/NaN/Infinity in stored data) count
+        // as 0 here; entry validation rejects them with a message (DA-04/17).
+        val price = InputSafety.nonNegativeFiniteOrZero(line.price)
+        return Money.round(SqmCalc.total(line.w1, line.h1, line.qty) * price)
+    }
 
     /** Alias matching the document wording. */
     fun totalPrice(line: GlassLine): Double = lineValue(line)
@@ -183,15 +197,18 @@ object PiCalc {
     fun chargeAmount(charge: ChargeState, metrics: PiMetrics): Double {
         if (!charge.enabled) return 0.0
         val t = ChargeTemplates.byKey(charge.key)
-        val qty = chargeQty(charge, metrics)
+        // Legacy/hostile rates & quantity overrides (negative/non-finite in
+        // stored data) count as 0; entry validation rejects them (DA-04).
+        val rate = InputSafety.nonNegativeFiniteOrZero(charge.rate)
+        val qty = InputSafety.nonNegativeFiniteOrZero(chargeQty(charge, metrics))
         return if (t.unit == ChargeUnit.PERCENT_GLASS)
-            Money.round(metrics.glassValue * charge.rate / 100.0)
-        else Money.round(qty * charge.rate)
+            Money.round(metrics.glassValue * rate / 100.0)
+        else Money.round(qty * rate)
     }
 
     fun otherChargesTotal(pi: ProformaInvoice, metrics: PiMetrics = metrics(pi)): Double {
         var sum = pi.charges.sumOf { chargeAmount(it, metrics) }
-        sum += pi.customCharges.sumOf { Money.round(it.amount) }
+        sum += pi.customCharges.sumOf { Money.round(InputSafety.nonNegativeFiniteOrZero(it.amount)) }
         return Money.round(sum)
     }
 
@@ -210,9 +227,16 @@ object PiCalc {
         val m = metrics(pi)
         val other = otherChargesTotal(pi, m)
         val subtotal = Money.round(m.glassValue + other)
-        val discount = Money.round(subtotal * pi.discountPercent / 100.0)
+        // Effective percentages are coerced to 0..100 for calculation so a
+        // legacy/hostile stored value (e.g. discount 150%) can never produce
+        // a negative taxable/grand total on a customer document (DA-04).
+        // Entry validation rejects out-of-range input with a clear error;
+        // the stored record itself is NOT rewritten by this guard.
+        val discountPct = InputSafety.percentForCalc(pi.discountPercent)
+        val taxPct = InputSafety.percentForCalc(pi.taxPercent)
+        val discount = Money.round(subtotal * discountPct / 100.0)
         val taxable = Money.round(subtotal - discount)
-        val tax = Money.round(taxable * pi.taxPercent / 100.0)
+        val tax = Money.round(taxable * taxPct / 100.0)
         return Totals(m.glassValue, other, subtotal, discount, taxable, tax, Money.round(taxable + tax), m)
     }
 

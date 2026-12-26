@@ -46,6 +46,7 @@ import proglass.core.LpoCalc
 import proglass.core.Money
 import proglass.core.todayStr
 import proglass.model.LocalPurchaseOrder
+import proglass.model.ValidationLimits
 import proglass.model.LpoStatuses
 
 /** Letterhead fallback chain: About company settings → My Profile company. */
@@ -163,12 +164,14 @@ fun LpoEditorScreen(store: AppStore, lpoId: String?, onBack: () -> Unit) {
     )
 
     fun doSave() {
-        if (supplierName.isBlank()) {
-            message = "Supplier name is required."
+        val draft = snapshot()
+        val errors = ValidationLimits.validateLpo(draft, store.lpos.map { it.id to it.number })
+        if (errors.isNotEmpty()) {
+            message = errors.joinToString("\n")
             return
         }
         scope.launch {
-            val saved = store.saveLpo(snapshot())
+            val saved = store.saveLpo(draft)
             // Gate success UI on the persist outcome: a failed save shows
             // the root save-error dialog instead of a false success.
             if (store.saveError == null) {

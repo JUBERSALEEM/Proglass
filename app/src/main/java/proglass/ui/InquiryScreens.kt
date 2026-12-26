@@ -298,7 +298,9 @@ fun NewInquiryDialog(
                         salesmanName = store.userProfile.name,
                         lines = listOf(GlassLine()),
                     )
-                    val errors = ValidationLimits.validateInquiry(draft)
+                    val errors = ValidationLimits.validateInquiry(
+                        draft, store.inquiries.map { it.id to it.number },
+                    )
                     if (errors.isNotEmpty()) {
                         error = errors.joinToString("\n")
                         return@Button
@@ -387,7 +389,9 @@ fun InquiryEditorScreen(
 
     fun doSave(onSaved: ((Inquiry) -> Unit)? = null) {
         val draft = snapshot()
-        val errors = ValidationLimits.validateInquiry(draft)
+        val errors = ValidationLimits.validateInquiry(
+            draft, store.inquiries.map { it.id to it.number },
+        )
         if (errors.isNotEmpty()) {
             message = errors.joinToString("\n")
             return

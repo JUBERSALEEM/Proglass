@@ -247,7 +247,9 @@ fun ProformaEditorScreen(
 
     fun doSave() {
         val draft = snapshot()
-        val errors = ValidationLimits.validateProforma(draft)
+        val errors = ValidationLimits.validateProforma(
+            draft, store.proformas.map { it.id to it.number },
+        )
         if (errors.isNotEmpty()) {
             message = errors.joinToString("\n")
             step = 3
@@ -381,7 +383,9 @@ fun ProformaEditorScreen(
                         notes = notes, onNotes = { notes = it },
                         terms = termsText, onTerms = { termsText = it },
                         pi = snapshot(),
-                        errors = ValidationLimits.validateProforma(snapshot()),
+                        errors = ValidationLimits.validateProforma(
+                            snapshot(), store.proformas.map { it.id to it.number },
+                        ),
                         companyName = store.companyName,
                         companyLocation = store.companyLocation,
                         companyTrn = store.companyTrn,
@@ -397,7 +401,9 @@ fun ProformaEditorScreen(
                         piType = piType, onPiType = { piType = it },
                         onCreateLpo = {
                             val draft = snapshot()
-                            val errs = ValidationLimits.validateProforma(draft)
+                            val errs = ValidationLimits.validateProforma(
+                                draft, store.proformas.map { it.id to it.number },
+                            )
                             if (errs.isNotEmpty()) {
                                 message = errs.joinToString("\n")
                                 step = 3

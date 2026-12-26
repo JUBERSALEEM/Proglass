@@ -121,6 +121,13 @@ class AppStore(context: Context) {
     var themeMode by mutableStateOf("Clay")
         private set
 
+    /**
+     * Persisted document-number high-water marks, keyed "PREFIX-YEAR"
+     * (Phase 2, DA-14). Numbers are never reused, even after the
+     * highest-numbered document is deleted. See [DocNumbers].
+     */
+    private var numberHighWater = mutableMapOf<String, Int>()
+
     suspend fun load() {
         withContext(Dispatchers.IO) {
             // Phase 1 (DA-01): never silently wipe. StoreFile tries the live
@@ -166,20 +173,62 @@ class AppStore(context: Context) {
      * Empty path overwrites everything anyway).
      */
     private fun applyRoot(root: JSONObject) {
+        // Schema gate (Phase 2, DA-31): an unsupported future/corrupt version
+        // throws here and takes the Phase 1 backup-based recovery path
+        // instead of being silently misread. Missing version = legacy v1.
+        InputSafety.requireSupportedSchemaVersion(
+            hasVersion = root.has("version"),
+            version = if (root.has("version")) root.opt("version") else null,
+        )
         currency = root.optString("currency", "AED").ifBlank { "AED" }
         defaultTaxPercent = root.optDouble("defaultTaxPercent", 5.0)
         termsAccepted = root.optBoolean("termsAccepted", false)
         companyName = root.optString("companyName")
         companyLocation = root.optString("companyLocation")
         companyTrn = root.optString("companyTrn")
-        inquiries = parseInquiries(root.optJSONArray("inquiries"))
-        proformas = parseProformas(root.optJSONArray("proformas"))
-        stocks = parseStocks(root.optJSONArray("stocks"))
-        if (stocks.isEmpty()) stocks = defaultStocks()
-        companies = parseCompanies(root.optJSONArray("companies"))
-        lpos = parseLpos(root.optJSONArray("lpos"))
-        userProfile = parseProfile(root.optJSONObject("userProfile"))
+        inquiries = parseInquiries(requiredArray(root, "inquiries"))
+        proformas = parseProformas(requiredArray(root, "proformas"))
+        // DA-15: a present-but-empty stocks list is the user's deliberate
+        // choice and stays empty; defaults seed only when never initialised.
+        stocks = InputSafety.stocksOnLoad(
+            hasStocksKey = root.has("stocks"),
+            parsed = parseStocks(requiredArray(root, "stocks")),
+            defaults = { defaultStocks() },
+        )
+        companies = parseCompanies(requiredArray(root, "companies"))
+        lpos = parseLpos(requiredArray(root, "lpos"))
+        userProfile = parseProfile(requiredObject(root, "userProfile"))
         themeMode = root.optString("themeMode", "Clay").let { if (it == "Business") "Business" else "Clay" }
+        // Document-number high-water marks (DA-14): persisted counter when
+        // present, always bumped to cover existing numbers (legacy files
+        // without the counter derive it here, so numbers are never reused).
+        numberHighWater = mutableMapOf()
+        root.optJSONObject("numberSeq")?.let { seq ->
+            for (k in seq.keys()) numberHighWater[k] = seq.optInt(k)
+        }
+        DocNumbers.bumpFromNumbers(
+            numberHighWater,
+            inquiries.map { it.number } + proformas.map { it.number } + lpos.map { it.number },
+        )
+    }
+
+    /**
+     * Strict section reader (DA-31): a present-but-wrong-type section throws
+     * (→ backup/quarantine recovery) instead of silently reading as empty
+     * and wiping that part of the user's data.
+     */
+    private fun requiredArray(root: JSONObject, key: String): JSONArray? {
+        if (!root.has(key)) return null
+        val v = root.opt(key)
+        if (v is JSONArray) return v
+        throw IllegalArgumentException("Store field '$key' is not an array")
+    }
+
+    private fun requiredObject(root: JSONObject, key: String): JSONObject? {
+        if (!root.has(key)) return null
+        val v = root.opt(key)
+        if (v is JSONObject) return v
+        throw IllegalArgumentException("Store field '$key' is not an object")
     }
 
     private fun seedDefaults() {
@@ -196,6 +245,7 @@ class AppStore(context: Context) {
         lpos = emptyList()
         userProfile = UserProfile()
         themeMode = "Clay"
+        numberHighWater = mutableMapOf()
     }
 
     fun defaultStocks(): List<StockSheet> = listOf(
@@ -208,10 +258,11 @@ class AppStore(context: Context) {
 
     // ── Numbering: INQ-2026-001 / PI-2026-001, sequential per year ──────────
     private fun nextNumber(prefix: String, existing: List<String>, year: String): String {
-        val pattern = Regex("^${prefix}-$year-(\\d+)$")
-        var max = 0
-        for (n in existing) pattern.matchEntire(n.trim())?.let { max = maxOf(max, it.groupValues[1].toIntOrNull() ?: 0) }
-        return "%s-%s-%03d".format(prefix, year, max + 1)
+        // High-water allocation (DA-14): never reuses a number — not after
+        // deletion of the highest document, not past manually typed numbers.
+        val seq = DocNumbers.nextSeq(prefix, year, existing, numberHighWater)
+        numberHighWater[DocNumbers.key(prefix, year)] = seq
+        return DocNumbers.format(prefix, year, seq)
     }
 
     fun nextInquiryNumber(): String = nextNumber("INQ", inquiries.map { it.number }, yearStr())
@@ -227,6 +278,10 @@ class AppStore(context: Context) {
             updatedAt = now,
             lines = inq.lines.mapIndexed { i, l -> l.copy(sort = i) },
         )
+        // Defence in depth (DA-14): editors validate first; never persist a duplicate number.
+        require(!DocNumbers.findDuplicate(saved.number, saved.id, inquiries.map { it.id to it.number })) {
+            "Inquiry number ${saved.number} already exists."
+        }
         inquiries = inquiries.filter { it.id != saved.id } + saved
         if (saved.companyId.isNotBlank()) touchCompany(saved.companyId)
         persist()
@@ -286,6 +341,10 @@ class AppStore(context: Context) {
             updatedAt = System.currentTimeMillis(),
             lines = pi.lines.mapIndexed { i, l -> l.copy(sort = i) },
         )
+        // Defence in depth (DA-14): editors validate first; never persist a duplicate number.
+        require(!DocNumbers.findDuplicate(saved.number, saved.id, proformas.map { it.id to it.number })) {
+            "Proforma number ${saved.number} already exists."
+        }
         proformas = proformas.filter { it.id != saved.id } + saved
         if (saved.companyId.isNotBlank()) touchCompany(saved.companyId)
         // keep the inquiry back-link fresh
@@ -375,6 +434,10 @@ class AppStore(context: Context) {
             updatedAt = System.currentTimeMillis(),
             lines = lpo.lines.mapIndexed { i, l -> l.copy(sort = i) },
         )
+        // Defence in depth (DA-14): editors validate first; never persist a duplicate number.
+        require(!DocNumbers.findDuplicate(saved.number, saved.id, lpos.map { it.id to it.number })) {
+            "LPO number ${saved.number} already exists."
+        }
         lpos = lpos.filter { it.id != saved.id } + saved
         if (saved.supplierCompanyId.isNotBlank()) touchCompany(saved.supplierCompanyId)
         persist()
@@ -507,10 +570,26 @@ class AppStore(context: Context) {
         root.put("lpos", lposJson(lpos))
         root.put("userProfile", profileJson(userProfile))
         root.put("themeMode", themeMode)
+        root.put("numberSeq", JSONObject().apply {
+            numberHighWater.forEach { (k, v) -> put(k, v) }
+        })
         return root
     }
 
     companion object {
+        /**
+         * Identity-bearing records (documents, companies, stocks) must carry
+         * an id (DA-31): a blank id means structural corruption — throw so the
+         * Phase 1 recovery path (backup → quarantine) engages, instead of
+         * silently regenerating an id and breaking every link to the record.
+         * (Glass lines/sections keep lenient regeneration: their ids are
+         * internal-only and every app writer always wrote them.)
+         */
+        fun requireId(o: JSONObject, what: String): String =
+            o.optString("id").ifBlank {
+                throw IllegalArgumentException("$what record is missing its id")
+            }
+
         // ── JSON writing ─────────────────────────────────────────────────────
         fun linesJson(lines: List<GlassLine>): JSONArray = JSONArray().also { arr ->
             lines.forEach { l ->
@@ -656,7 +735,7 @@ class AppStore(context: Context) {
             return (0 until arr.length()).map { i ->
                 val o = arr.optJSONObject(i) ?: JSONObject()
                 Company(
-                    id = o.optString("id").ifBlank { newId() },
+                    id = requireId(o, "company"),
                     name = o.optString("name"),
                     type = CompanyTypes.normalize(o.optString("type")),
                     contactPerson = o.optString("contactPerson"),
@@ -687,7 +766,7 @@ class AppStore(context: Context) {
                 val o = arr.optJSONObject(i) ?: JSONObject()
                 val customs = o.optJSONArray("customCharges")
                 LocalPurchaseOrder(
-                    id = o.optString("id").ifBlank { newId() },
+                    id = requireId(o, "purchase order"),
                     number = o.optString("number"),
                     date = o.optString("date"),
                     status = LpoStatuses.normalize(o.optString("status")),
@@ -732,7 +811,10 @@ class AppStore(context: Context) {
                     id = o.optString("id").ifBlank { newId() },
                     glassRef = o.optString("glassRef"),
                     w1 = o.optInt("w1"), h1 = o.optInt("h1"), w2 = o.optInt("w2"), h2 = o.optInt("h2"),
-                    qty = o.optInt("qty", 1).let { if (it <= 0) 1 else it },
+                    // DA-03: 0 is a legitimate stored value (cleared qty) and
+                    // must round-trip as 0 — never resurrected to 1. Negatives
+                    // (corruption only) sanitise to 0 at this load boundary.
+                    qty = InputSafety.qtyOnLoad(o.optInt("qty", 1)),
                     groupIndex = o.optInt("groupIndex"),
                     price = if (o.has("price")) o.optDouble("price", 0.0) else o.optDouble("rateOverride", 0.0),
                     sort = o.optInt("sort", i),
@@ -745,7 +827,7 @@ class AppStore(context: Context) {
             return (0 until arr.length()).map { i ->
                 val o = arr.optJSONObject(i) ?: JSONObject()
                 Inquiry(
-                    id = o.optString("id").ifBlank { newId() },
+                    id = requireId(o, "inquiry"),
                     number = o.optString("number"),
                     reference = o.optString("reference", "Customer Inquiry"),
                     customerName = o.optString("customerName"),
@@ -840,7 +922,7 @@ class AppStore(context: Context) {
                 val o = arr.optJSONObject(i) ?: JSONObject()
                 val customs = o.optJSONArray("customCharges")
                 ProformaInvoice(
-                    id = o.optString("id").ifBlank { newId() },
+                    id = requireId(o, "proforma invoice"),
                     number = o.optString("number"),
                     customerName = o.optString("customerName"),
                     customerLocation = o.optString("customerLocation"),
@@ -875,7 +957,7 @@ class AppStore(context: Context) {
             return (0 until arr.length()).map { i ->
                 val o = arr.optJSONObject(i) ?: JSONObject()
                 StockSheet(
-                    id = o.optString("id").ifBlank { newId() },
+                    id = requireId(o, "stock sheet"),
                     label = o.optString("label", "Stock sheet"),
                     thicknessMm = o.optInt("thicknessMm", 6),
                     color = o.optString("color"),

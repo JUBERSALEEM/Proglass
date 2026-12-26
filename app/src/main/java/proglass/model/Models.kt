@@ -64,8 +64,14 @@ data class GlassLine(
     val price: Double = 0.0,
     val sort: Int = 0,
 ) {
+    /**
+     * True only when the row carries no data at all. Qty and price count:
+     * a row holding just a quantity (or just a price) is NOT empty and must
+     * go through validation like any other row (Phase 2, DA-28).
+     */
     val isEmpty: Boolean
-        get() = glassRef.isBlank() && w1 == 0 && h1 == 0 && w2 == 0 && h2 == 0
+        get() = glassRef.isBlank() && w1 == 0 && h1 == 0 && w2 == 0 && h2 == 0 &&
+            qty == 0 && price == 0.0
     val isValid: Boolean
         get() = w1 > 0 && h1 > 0 && qty > 0
 }
@@ -343,18 +349,30 @@ data class StockSheet(
     val costPerSheet: Double = 0.0,
 ) {
     val materialKey: String get() = "${thicknessMm}mm|$color"
-    val areaSqm: Double get() = widthMm * heightMm / 1_000_000.0
+    // Double math from the start: Int multiplication overflows for large
+    // sheet sizes (Phase 2, numeric integrity).
+    val areaSqm: Double get() = widthMm.toDouble() * heightMm.toDouble() / 1_000_000.0
 }
 
 object ValidationLimits {
     const val MAX_PANEL_DIM_MM = 20_000
     const val MAX_QTY_PER_LINE = 100_000
 
-    /** Blocking save errors for an inquiry (reference InquiryValidationRules, price-free). */
-    fun validateInquiry(inq: Inquiry): List<String> {
+    /** Permitted percentage range for discount/tax (Phase 2, DA-04). */
+    const val MIN_PERCENT = 0.0
+    const val MAX_PERCENT = 100.0
+
+    /**
+     * Blocking save errors for an inquiry (reference InquiryValidationRules, price-free).
+     * [others] = (id → number) of existing documents, for the uniqueness check (DA-14);
+     * blank numbers are auto-assigned at save and never collide.
+     */
+    fun validateInquiry(inq: Inquiry, others: List<Pair<String, String>> = emptyList()): List<String> {
         val errors = mutableListOf<String>()
         if (inq.customerName.isBlank()) errors += "Customer is required before saving the inquiry."
         if (inq.projectName.isBlank()) errors += "Project is required before saving the inquiry."
+        if (isDuplicateNumber(inq.number, inq.id, others))
+            errors += "Inquiry number ${inq.number.trim()} is already used by another inquiry — choose a different number."
         errors += validateLines(inq.lines)
         return errors
     }
@@ -371,16 +389,68 @@ object ValidationLimits {
             ) errors += "Line $n: panel dimension exceeds $MAX_PANEL_DIM_MM mm — verify units."
             if (row.qty > MAX_QTY_PER_LINE)
                 errors += "Line $n: quantity exceeds $MAX_QTY_PER_LINE — split or verify the row."
+            // Manual price: finite and non-negative (zero = not entered yet, allowed).
+            if (!row.price.isFinite() || row.price < 0.0)
+                errors += "Line $n: price must be a valid number of 0 or more."
         }
         return errors
     }
 
-    fun validateProforma(pi: ProformaInvoice): List<String> {
+    fun validateProforma(pi: ProformaInvoice, others: List<Pair<String, String>> = emptyList()): List<String> {
         val errors = mutableListOf<String>()
         if (pi.customerName.isBlank()) errors += "Customer is required before saving the proforma invoice."
         if (pi.projectName.isBlank()) errors += "Project is required before saving the proforma invoice."
+        if (isDuplicateNumber(pi.number, pi.id, others))
+            errors += "Proforma number ${pi.number.trim()} is already used by another proforma invoice — choose a different number."
+        errors += validatePercents(pi.discountPercent, pi.taxPercent)
+        errors += validateCharges(pi.charges, pi.customCharges)
         errors += validateLines(pi.lines)
         return errors
+    }
+
+    /** Blocking save errors for a local purchase order (same money rules as PI). */
+    fun validateLpo(lpo: LocalPurchaseOrder, others: List<Pair<String, String>> = emptyList()): List<String> {
+        val errors = mutableListOf<String>()
+        if (lpo.supplierName.isBlank()) errors += "Supplier name is required."
+        if (isDuplicateNumber(lpo.number, lpo.id, others))
+            errors += "LPO number ${lpo.number.trim()} is already used by another purchase order — choose a different number."
+        errors += validatePercents(lpo.discountPercent, lpo.taxPercent)
+        errors += validateCharges(lpo.charges, lpo.customCharges)
+        errors += validateLines(lpo.lines)
+        return errors
+    }
+
+    /**
+     * Discount/tax bounds (DA-04): finite and within 0..100. Invalid values
+     * are rejected with an error — never silently clamped at entry. (The
+     * calculator additionally guards legacy stored values; see InputSafety.)
+     */
+    private fun validatePercents(discountPercent: Double, taxPercent: Double): List<String> {
+        val errors = mutableListOf<String>()
+        if (!discountPercent.isFinite() || discountPercent < MIN_PERCENT || discountPercent > MAX_PERCENT)
+            errors += "Discount must be between $MIN_PERCENT% and $MAX_PERCENT%."
+        if (!taxPercent.isFinite() || taxPercent < MIN_PERCENT || taxPercent > MAX_PERCENT)
+            errors += "Tax must be between $MIN_PERCENT% and $MAX_PERCENT%."
+        return errors
+    }
+
+    /** Enabled charge rates / quantity overrides and custom amounts: finite, ≥ 0. */
+    private fun validateCharges(charges: List<ChargeState>, custom: List<CustomCharge>): List<String> {
+        val errors = mutableListOf<String>()
+        if (charges.any { it.enabled && (!it.rate.isFinite() || it.rate < 0.0) })
+            errors += "Charge rates must be valid numbers of 0 or more."
+        if (charges.any { it.qtyOverride != null && (!it.qtyOverride.isFinite() || it.qtyOverride < 0.0) })
+            errors += "Charge quantities must be valid numbers of 0 or more."
+        if (custom.any { !it.amount.isFinite() || it.amount < 0.0 })
+            errors += "Additional charges must be valid numbers of 0 or more."
+        return errors
+    }
+
+    /** Trimmed, case-insensitive duplicate check against other documents (DA-14). */
+    private fun isDuplicateNumber(number: String, selfId: String, others: List<Pair<String, String>>): Boolean {
+        val target = number.trim()
+        if (target.isEmpty()) return false
+        return others.any { it.first != selfId && it.second.trim().equals(target, ignoreCase = true) }
     }
 }
 
