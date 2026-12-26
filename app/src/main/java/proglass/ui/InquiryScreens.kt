@@ -1,4 +1,6 @@
 package proglass.ui
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 
@@ -387,6 +389,7 @@ fun InquiryEditorScreen(
         }
     }
 
+    @Composable
     fun statusColor(s: String): Color = when (s) {
         "Received" -> MaterialTheme.colorScheme.primary
         "Prepared" -> MaterialTheme.colorScheme.secondary
