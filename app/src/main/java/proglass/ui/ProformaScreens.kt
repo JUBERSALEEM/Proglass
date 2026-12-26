@@ -904,6 +904,7 @@ fun docFmtPct(v: Double): String =
     if (v == v.toLong().toDouble()) v.toLong().toString()
     else String.format(java.util.Locale.US, "%.2f", v).trimEnd('0').trimEnd('.')
 
+@Composable
 fun docCell(
     text: String,
     modifier: Modifier = Modifier,
