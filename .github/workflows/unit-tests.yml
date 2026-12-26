@@ -46,10 +46,13 @@ jobs:
           code=$?
           tail -n 120 gradle-test-output.log
           grep -E "^e: |FAILED|error:" gradle-test-output.log | head -40 || true
+          summary=$(grep -h "<testsuite " app/build/test-results/testDebugUnitTest/*.xml | awk '{for(i=1;i<=NF;i++){if($i~/^tests=/){split($i,a,"=");t+=a[2]} if($i~/^failures=/){split($i,a,"=");f+=a[2]} if($i~/^errors=/){split($i,a,"=");e+=a[2]} if($i~/^skipped=/){split($i,a,"=");s+=a[2]}}} END{printf "tests=%d failures=%d errors=%d skipped=%d", t,f,e,s}')
+          echo "UNIT_TEST_SUMMARY $summary"
+          echo "::notice title=Unit test results::$summary"
+          echo "$summary" >> "$GITHUB_STEP_SUMMARY"
           exit $code
 
-      - name: Upload test reports on failure
-        if: failure()
+      - name: Upload test reports
         uses: actions/upload-artifact@v4
         with:
           name: unit-test-reports

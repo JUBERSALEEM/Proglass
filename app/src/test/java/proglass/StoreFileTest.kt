@@ -24,10 +24,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * (audit DA-01 corrupt-store recovery, DA-02 concurrent-save race,
  * RB-09 interrupted-write/fsync durability).
  *
- * NOTE: these tests are written but have NOT been executed yet — the
- * authoring sandbox has no JDK/Android SDK. First execution must happen
- * via `./gradlew testDebugUnitTest` (dev machine or Phase 6 CI wiring);
- * see docs/PROGLASS_PHASE1_COMPLETION_REPORT.md.
+ * Executed by the `unit-tests.yml` CI workflow (`testDebugUnitTest`);
+ * see docs/PROGLASS_PHASE1_COMPLETION_REPORT.md for recorded results.
+ * (The Arena sandbox has no JDK, so CI is the execution venue.)
  */
 class StoreFileTest {
 
