@@ -8,9 +8,10 @@ on:
       - '**.md'
       - 'docs/**'
       - '.github/**'
+      - 'dist/**'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -53,9 +54,23 @@ jobs:
           tail -n 300 gradle-output.log >> "$GITHUB_STEP_SUMMARY"
           exit $code
 
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: ProGlass-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Publish APK to dist/ on this branch
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/ProGlass-debug.apk
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dist/ProGlass-debug.apk
+          if git diff --cached --quiet; then
+            echo "APK unchanged, nothing to publish"
+          else
+            git commit -m "[bot] Update ProGlass debug APK (run $GITHUB_RUN_NUMBER)"
+            git push origin "HEAD:${{ github.ref_name }}"
+          fi
