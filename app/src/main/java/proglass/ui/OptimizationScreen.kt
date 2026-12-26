@@ -1,4 +1,5 @@
 package proglass.ui
+import androidx.compose.runtime.key
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 
@@ -82,6 +83,10 @@ fun OptimizationScreen(store: AppStore, onBack: () -> Unit) {
         }
     }
     var allowRotation by remember { mutableStateOf(true) }
+    // Remembered once: avoids rebuilding option lists on every recomposition
+    // (keeps the settings dropdowns opening instantly).
+    val patternLabels = remember { PlatePattern.entries.map { it.label() } }
+    val splitLabels = remember { listOf("Area fit", "Long axis first", "Short axis first") }
     var pattern by remember { mutableStateOf(PlatePattern.YIELD) }
     var splitRule by remember { mutableStateOf(SplitRule.AREA_FIT) }
     var multiStart by remember { mutableStateOf(true) }
@@ -204,11 +209,13 @@ fun OptimizationScreen(store: AppStore, onBack: () -> Unit) {
                 Text("Max sheets = 0 means unlimited. Sheets are grouped by thickness + colour.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
                 stocks.toList().forEachIndexed { idx, s ->
-                    StockRowEditor(
-                        stock = s,
-                        onChange = { stocks[idx] = it },
-                        onDelete = { stocks.removeAt(idx) },
-                    )
+                    key(s.id) {
+                        StockRowEditor(
+                            stock = s,
+                            onChange = { stocks[idx] = it },
+                            onDelete = { stocks.removeAt(idx) },
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
                 }
                 AddLineButton("Add stock sheet") { stocks.add(StockSheet(label = "New stock ${stocks.size + 1}")) }
@@ -229,7 +236,9 @@ fun OptimizationScreen(store: AppStore, onBack: () -> Unit) {
                 }
                 Spacer(Modifier.height(8.dp))
                 pieces.toList().forEachIndexed { idx, p ->
-                    PieceRowEditor(p, onChange = { pieces[idx] = it }, onDelete = { pieces.removeAt(idx) })
+                    key(p.id) {
+                        PieceRowEditor(p, onChange = { pieces[idx] = it }, onDelete = { pieces.removeAt(idx) })
+                    }
                     Spacer(Modifier.height(8.dp))
                 }
                 AddLineButton("Add piece size") {
@@ -243,21 +252,21 @@ fun OptimizationScreen(store: AppStore, onBack: () -> Unit) {
                 ToggleRow("Allow rotation (90°)", allowRotation) { allowRotation = it }
                 ToggleRow("Multi-strategy search (recommended)", multiStart) { multiStart = it }
                 Spacer(Modifier.height(8.dp))
-                ClayDropdown(
+                SimpleDropdown(
                     label = "Winning-plan goal",
                     value = pattern.label(),
-                    options = PlatePattern.entries.map { it.label() },
+                    options = patternLabels,
                     onSelect = { label -> pattern = PlatePattern.entries.first { it.label() == label } },
                 )
                 Spacer(Modifier.height(8.dp))
-                ClayDropdown(
+                SimpleDropdown(
                     label = "Guillotine split rule",
                     value = when (splitRule) {
                         SplitRule.AREA_FIT -> "Area fit"
                         SplitRule.LONG_AXIS_FIRST -> "Long axis first"
                         SplitRule.SHORT_AXIS_FIRST -> "Short axis first"
                     },
-                    options = listOf("Area fit", "Long axis first", "Short axis first"),
+                    options = splitLabels,
                     onSelect = { sel ->
                         splitRule = when (sel) {
                             "Long axis first" -> SplitRule.LONG_AXIS_FIRST

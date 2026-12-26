@@ -156,7 +156,7 @@ fun HomeScreen(
             textAlign = TextAlign.Center,
         )
         Text(
-            "ProGlass v1.7.0 · Made for the glass industry",
+            "ProGlass v1.8.0 · Made for the glass industry",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

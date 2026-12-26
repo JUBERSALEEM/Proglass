@@ -1,4 +1,6 @@
 package proglass.ui
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.verticalScroll
@@ -1012,79 +1014,19 @@ fun GlassLineTable(
                         )
                     }
                     indexedLines.forEachIndexed { rowIdx, (globalIdx, line) ->
-                        val m = proglass.core.LineCalc.metrics(line, perimeterFactor)
-                        val calcValues: List<Pair<String, Boolean>> = if (metricMode == 1) {
-                            listOf(
-                                proglass.core.SqmCalc.fmt3(m.lm1) to false,
-                                proglass.core.SqmCalc.fmt3(m.lm2) to false,
+                        // key() + stable row params: editing one row recomposes
+                        // only that row, keeping long tables smooth.
+                        key(globalIdx) {
+                            GlassEntryRow(
+                                line = line,
+                                globalIdx = globalIdx,
+                                metricMode = metricMode,
+                                showPrice = showPrice,
+                                perimeterFactor = perimeterFactor,
+                                shaded = rowIdx % 2 == 1,
+                                onLineChange = onLineChange,
+                                onDelete = onDelete,
                             )
-                        } else {
-                            listOf(
-                                proglass.core.SqmCalc.fmt3(m.sqm1) to false,
-                                proglass.core.SqmCalc.fmt3(m.totalSqm) to true,
-                                proglass.core.SqmCalc.fmt3(m.sqm2) to false,
-                                proglass.core.SqmCalc.fmt3(m.totalSqm2) to true,
-                            )
-                        }
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .background(if (rowIdx % 2 == 1) scheme.surfaceVariant.copy(alpha = 0.45f) else Color.Transparent)
-                                .padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            CellTextField(
-                                value = line.glassRef, numeric = false,
-                                onValue = { onLineChange(globalIdx, line.copy(glassRef = it)) },
-                                modifier = Modifier.width(GLASS_REF_W.dp), align = TextAlign.Start,
-                            )
-                            // Dimension fields stay EMPTY (not 0) until typed.
-                            CellTextField(
-                                value = if (line.w1 == 0) "" else line.w1.toString(), numeric = true,
-                                onValue = { onLineChange(globalIdx, line.copy(w1 = it.toIntOrNull() ?: 0)) },
-                                modifier = Modifier.width(DIM_W.dp),
-                            )
-                            CellTextField(
-                                value = if (line.h1 == 0) "" else line.h1.toString(), numeric = true,
-                                onValue = { onLineChange(globalIdx, line.copy(h1 = it.toIntOrNull() ?: 0)) },
-                                modifier = Modifier.width(DIM_W.dp),
-                            )
-                            CellTextField(
-                                value = if (line.w2 == 0) "" else line.w2.toString(), numeric = true,
-                                onValue = { onLineChange(globalIdx, line.copy(w2 = it.toIntOrNull() ?: 0)) },
-                                modifier = Modifier.width(DIM_W.dp),
-                            )
-                            CellTextField(
-                                value = if (line.h2 == 0) "" else line.h2.toString(), numeric = true,
-                                onValue = { onLineChange(globalIdx, line.copy(h2 = it.toIntOrNull() ?: 0)) },
-                                modifier = Modifier.width(DIM_W.dp),
-                            )
-                            CellTextField(
-                                value = if (line.qty == 0) "" else line.qty.toString(), numeric = true,
-                                onValue = { onLineChange(globalIdx, line.copy(qty = it.toIntOrNull() ?: 0)) },
-                                modifier = Modifier.width(QTY_W.dp), bold = true, color = scheme.secondary,
-                            )
-                            calcValues.forEach { (v, b) ->
-                                CellReadOnly(v, bold = b, modifier = Modifier.width(CALC_W.dp))
-                            }
-                            if (showPrice) {
-                                CellTextField(
-                                    value = if (line.price == 0.0) "" else formatDouble(line.price),
-                                    numeric = true,
-                                    decimal = true,
-                                    onValue = { onLineChange(globalIdx, line.copy(price = it.toDoubleOrNull() ?: 0.0)) },
-                                    modifier = Modifier.width(PRICE_W.dp),
-                                )
-                                CellReadOnly(
-                                    proglass.core.num(proglass.core.ManualPricing.lineValue(line)),
-                                    bold = true, modifier = Modifier.width(TOTAL_W.dp),
-                                )
-                            }
-                            IconButton(
-                                onClick = { onDelete(globalIdx) },
-                                modifier = Modifier.width(DEL_W.dp).height(42.dp),
-                            ) {
-                                Icon(Icons.Filled.Close, contentDescription = "Delete row", tint = scheme.error, modifier = Modifier.size(17.dp))
-                            }
                         }
                         if (rowIdx < indexedLines.lastIndex) {
                             Box(Modifier.fillMaxWidth().height(1.dp).background(scheme.outlineVariant.copy(alpha = 0.45f)))
@@ -1092,6 +1034,96 @@ fun GlassLineTable(
                     }
                 }
             }
+        }
+    }
+}
+
+/** One glass entry row. Extracted so Compose can skip unchanged rows. */
+@Composable
+private fun GlassEntryRow(
+    line: GlassLine,
+    globalIdx: Int,
+    metricMode: Int,
+    showPrice: Boolean,
+    perimeterFactor: Int,
+    shaded: Boolean,
+    onLineChange: (Int, GlassLine) -> Unit,
+    onDelete: (Int) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val latestChange by rememberUpdatedState(onLineChange)
+    val m = proglass.core.LineCalc.metrics(line, perimeterFactor)
+    val calcValues: List<Pair<String, Boolean>> = if (metricMode == 1) {
+        listOf(
+            proglass.core.SqmCalc.fmt3(m.lm1) to false,
+            proglass.core.SqmCalc.fmt3(m.lm2) to false,
+        )
+    } else {
+        listOf(
+            proglass.core.SqmCalc.fmt3(m.sqm1) to false,
+            proglass.core.SqmCalc.fmt3(m.totalSqm) to true,
+            proglass.core.SqmCalc.fmt3(m.sqm2) to false,
+            proglass.core.SqmCalc.fmt3(m.totalSqm2) to true,
+        )
+    }
+    Row(
+        Modifier.fillMaxWidth()
+            .background(if (shaded) scheme.surfaceVariant.copy(alpha = 0.45f) else Color.Transparent)
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CellTextField(
+            value = line.glassRef, numeric = false,
+            onValue = { latestChange(globalIdx, line.copy(glassRef = it)) },
+            modifier = Modifier.width(GLASS_REF_W.dp), align = TextAlign.Start,
+        )
+        // Dimension fields stay EMPTY (not 0) until typed.
+        CellTextField(
+            value = if (line.w1 == 0) "" else line.w1.toString(), numeric = true,
+            onValue = { latestChange(globalIdx, line.copy(w1 = it.toIntOrNull() ?: 0)) },
+            modifier = Modifier.width(DIM_W.dp),
+        )
+        CellTextField(
+            value = if (line.h1 == 0) "" else line.h1.toString(), numeric = true,
+            onValue = { latestChange(globalIdx, line.copy(h1 = it.toIntOrNull() ?: 0)) },
+            modifier = Modifier.width(DIM_W.dp),
+        )
+        CellTextField(
+            value = if (line.w2 == 0) "" else line.w2.toString(), numeric = true,
+            onValue = { latestChange(globalIdx, line.copy(w2 = it.toIntOrNull() ?: 0)) },
+            modifier = Modifier.width(DIM_W.dp),
+        )
+        CellTextField(
+            value = if (line.h2 == 0) "" else line.h2.toString(), numeric = true,
+            onValue = { latestChange(globalIdx, line.copy(h2 = it.toIntOrNull() ?: 0)) },
+            modifier = Modifier.width(DIM_W.dp),
+        )
+        CellTextField(
+            value = if (line.qty == 0) "" else line.qty.toString(), numeric = true,
+            onValue = { latestChange(globalIdx, line.copy(qty = it.toIntOrNull() ?: 0)) },
+            modifier = Modifier.width(QTY_W.dp), bold = true, color = scheme.secondary,
+        )
+        calcValues.forEach { (v, b) ->
+            CellReadOnly(v, bold = b, modifier = Modifier.width(CALC_W.dp))
+        }
+        if (showPrice) {
+            CellTextField(
+                value = if (line.price == 0.0) "" else formatDouble(line.price),
+                numeric = true,
+                decimal = true,
+                onValue = { latestChange(globalIdx, line.copy(price = it.toDoubleOrNull() ?: 0.0)) },
+                modifier = Modifier.width(PRICE_W.dp),
+            )
+            CellReadOnly(
+                proglass.core.num(proglass.core.ManualPricing.lineValue(line)),
+                bold = true, modifier = Modifier.width(TOTAL_W.dp),
+            )
+        }
+        IconButton(
+            onClick = { onDelete(globalIdx) },
+            modifier = Modifier.width(DEL_W.dp).height(42.dp),
+        ) {
+            Icon(Icons.Filled.Close, contentDescription = "Delete row", tint = scheme.error, modifier = Modifier.size(17.dp))
         }
     }
 }
@@ -1324,6 +1356,55 @@ fun SaveSuccessDialog(title: String, message: String, onDismiss: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     shape = RoundedCornerShape(14.dp),
                 ) { Text("OK", fontWeight = FontWeight.Bold) }
+            }
+        }
+    }
+}
+
+/**
+ * Lightweight dropdown (label above value, tap to open the menu).
+ * Used where opening speed matters (optimizer settings) — much cheaper
+ * than a full disabled text-field stack.
+ */
+@Composable
+fun SimpleDropdown(
+    label: String,
+    value: String,
+    options: List<String>,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
+    Box(modifier) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                .border(1.dp, scheme.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                .background(scheme.surface.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                .clickable { expanded = true }
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    label, maxLines = 1,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                )
+                Text(
+                    value, maxLines = 1,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Icon(Icons.Filled.ArrowDropDown, contentDescription = "Select $label")
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { opt ->
+                DropdownMenuItem(
+                    text = { Text(opt) },
+                    onClick = { onSelect(opt); expanded = false },
+                )
             }
         }
     }

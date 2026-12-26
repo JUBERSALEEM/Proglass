@@ -1,4 +1,9 @@
 package proglass.ui
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -50,7 +55,7 @@ import androidx.compose.ui.unit.dp
 import proglass.core.AppStore
 import kotlinx.coroutines.launch
 
-const val APP_VERSION_LABEL = "1.7.0"
+const val APP_VERSION_LABEL = "1.8.0"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,44 +99,125 @@ private fun LegalSections(sections: List<Pair<String, String>>) {
     }
 }
 
-/** Tappable legal row (icon tile + title/subtitle + chevron) on the About page. */
+/** Small caps section header with an optional count/status pill (About page). */
 @Composable
-private fun LegalRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(
-            Modifier.size(42.dp)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f), RoundedCornerShape(14.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(21.dp))
+private fun AboutSectionHeader(title: String, pill: String? = null) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.2.sp,
+        )
+        Spacer(Modifier.weight(1f))
+        if (pill != null) {
+            Box(
+                Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    pill,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
         }
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Icon(Icons.Filled.KeyboardArrowRight, contentDescription = "Open", tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
-/** Label/value row used by the App information card. */
+/** One feature pillar as its own rounded card (About → What ProGlass does). */
 @Composable
-private fun InfoKvRow(label: String, value: String) {
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 5.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+private fun AboutFeatureRow(title: String, body: String, highlighted: Boolean = false) {
+    val scheme = MaterialTheme.colorScheme
+    val content: @Composable () -> Unit = {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(
+                Modifier.size(38.dp)
+                    .background(if (highlighted) scheme.primary else scheme.secondary, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(body, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+            }
+        }
+    }
+    if (highlighted) {
+        Box(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                .background(scheme.secondary.copy(alpha = 0.10f))
+                .border(1.dp, scheme.secondary.copy(alpha = 0.35f), RoundedCornerShape(24.dp))
+                .padding(16.dp),
+        ) { content() }
+    } else {
+        GlassCard { content() }
+    }
+}
+
+/** Tappable pill row (About → Legal & licences). */
+@Composable
+private fun AboutLegalRow(title: String, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .background(scheme.surface)
+            .border(1.dp, scheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 15.dp),
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.End)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            Icon(Icons.Filled.KeyboardArrowRight, contentDescription = "Open", tint = scheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Label/value mini-card with a status chip (About → App information). */
+@Composable
+private fun AboutInfoCard(label: String, value: String, chip: String, chipStyle: Int = 0) {
+    // chipStyle: 0 = neutral pill, 1 = dark navy, 2 = teal
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+            .background(scheme.surface)
+            .border(1.dp, scheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                Text(value, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            }
+            Box(
+                Modifier.background(
+                    when (chipStyle) {
+                        1 -> scheme.primary
+                        2 -> scheme.secondary
+                        else -> scheme.surfaceVariant
+                    },
+                    RoundedCornerShape(12.dp),
+                ).padding(horizontal = 10.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    chip,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (chipStyle == 0) scheme.onSurfaceVariant else Color.White,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
@@ -152,167 +238,201 @@ fun AboutScreen(
     var savedPopup by remember { mutableStateOf<String?>(null) }
 
     LegalScaffold(title = "About ProGlass", onBack = onBack) {
-        GlassCard {
+        // ── Hero: dark glass-gradient brand card ──
+        Box(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
+                .background(Brush.linearGradient(listOf(Brand.NavyDeep, Brand.Navy, Brand.TealDark)))
+                .padding(horizontal = 20.dp, vertical = 26.dp),
+        ) {
             Column(
                 Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                BrandMark(size = 92f)
-                Text("ProGlass", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Box(
-                    Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
-                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                    Modifier.size(72.dp)
+                        .background(Color.White.copy(alpha = 0.10f), RoundedCornerShape(22.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(22.dp)),
+                    contentAlignment = Alignment.Center,
+                ) { BrandMark(size = 46f) }
+                Text("ProGlass", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Box(
+                    Modifier.background(Color.Black.copy(alpha = 0.28f), RoundedCornerShape(20.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
-                    Text(
-                        "Version $APP_VERSION_LABEL",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                Text(
-                    "Glass inquiries, proforma invoices and cutting optimization — built for glass fabricators, traders and project teams.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(2.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Offline-first", "No permissions", "No ads · No tracking").forEach { chip ->
-                        Box(
-                            Modifier.background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                        ) {
-                            Text(
-                                chip,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.secondary,
-                                maxLines = 1,
-                            )
-                        }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Box(Modifier.size(8.dp).background(Brand.Teal, CircleShape))
+                        Text(
+                            "Version $APP_VERSION_LABEL",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
+                Text(
+                    "Glass inquiries, proforma invoices & cutting optimization — built for glass fabricators, traders and project teams.",
+                    color = Color.White.copy(alpha = 0.78f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                )
             }
         }
 
+        // ── What ProGlass does: one card per pillar ──
+        AboutSectionHeader("WHAT PROGLASS DOES", "6 Pillars")
+        AboutFeatureRow(
+            "Inquiry",
+            "Capture customer enquiries and glass sizes (W1/H1/W2/H2/Qty) with automatic SQM. No pricing in inquiries, by design.",
+        )
+        AboutFeatureRow(
+            "Proforma Invoice",
+            "Step 4 spec generator (SGU/DGU/LAM/DGU+LAM builds), Step 5 single-row dimension grid with manual Price per SQM, Step 6 charges & wastage. Prints as A4.",
+        )
+        AboutFeatureRow(
+            "Cutting Optimization",
+            "Desktop guillotine engine ported to Android: house margins, kerf, rotation, multi-strategy search, remnants and cut lists.",
+        )
+        AboutFeatureRow(
+            "Documents",
+            "Excel (.xlsx), CSV and A4 PDF export with identical on-screen preview. Import Excel/CSV sizes; SQM is recalculated on-device.",
+        )
+        AboutFeatureRow(
+            "Companies & LPO",
+            "Save suppliers/customers once and file every document under them; confirm orders and convert proformas into LPOs in one tap.",
+        )
+        AboutFeatureRow(
+            "Fully Offline",
+            "No account, no ads, no analytics. Your documents never leave this device unless you share or save them yourself.",
+            highlighted = true,
+        )
+
+        // ── Defaults ──
+        AboutSectionHeader("DEFAULTS", "Saved locally")
         GlassCard {
-            SectionTitle("What ProGlass does")
-            Spacer(Modifier.height(6.dp))
-            listOf(
-                "Inquiry — capture customer enquiries and glass sizes (W1/H1/W2/H2/Qty) with automatic SQM. No pricing in inquiries, by design.",
-                "Proforma Invoice — Step 4 spec generator (SGU/DGU/LAM/DGU+LAM builds, no price maths), Step 5 single-row dimension grid with manual Price per SQM, Step 6 other charges & wastage. Documents print as professional A4 pages.",
-                "Cutting optimization — the desktop guillotine engine ported to Android: house margins, kerf, rotation, multi-strategy search, remnants and cut lists.",
-                "Documents — Excel (.xlsx), CSV and professional A4 PDF export for inquiries, proformas, LPOs and cut lists, with an identical on-screen A4 preview. Import Excel/CSV glass sizes; SQM is always recalculated on-device.",
-                "Companies & LPO — save suppliers/customers once and file every document under them; confirm the order and convert the proforma into a Local Purchase Order with one tap.",
-                "Fully offline — no account, no ads, no analytics. Your documents never leave this device unless you share or save them yourself.",
-            ).forEach {
-                Row(Modifier.padding(vertical = 3.dp)) {
-                    Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(top = 2.dp))
-                    Text("  $it", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                CurrencyPicker("Default currency", currencyText) { currencyText = it }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("APP THEME", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ChipSelectRow(listOf(Brand.MODE_BUSINESS, Brand.MODE_CLAY), store.themeMode) { mode ->
+                        scope.launch { store.setThemeMode(mode) }
+                    }
+                    Text(
+                        if (store.themeMode == Brand.MODE_CLAY)
+                            "Clay — claymorphism: soft inflated clay surfaces on a matte board."
+                        else
+                            "Business — flat, professional navy & white. The two themes stay completely separate.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-            }
-        }
-
-        GlassCard {
-            SectionTitle("Defaults")
-            Spacer(Modifier.height(8.dp))
-            CurrencyPicker("Default currency", currencyText) { currencyText = it }
-            Spacer(Modifier.height(10.dp))
-            Text("App theme", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(4.dp))
-            ChipSelectRow(listOf(Brand.MODE_BUSINESS, Brand.MODE_CLAY), store.themeMode) { mode ->
-                scope.launch { store.setThemeMode(mode) }
-            }
-            Text(
-                if (store.themeMode == Brand.MODE_CLAY)
-                    "Clay — claymorphism: soft inflated clay surfaces on a matte board."
-                else
-                    "Business — flat, professional navy & white. The two themes stay completely separate.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = taxText,
-                onValueChange = { taxText = it.filter { c -> c.isDigit() || c == '.' } },
-                label = { Text("Default tax % on new proformas") },
-                modifier = Modifier.fillMaxWidth(), singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            )
-            Spacer(Modifier.height(12.dp))
-            Text("Company letterhead (printed on A4 PDFs)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = companyNameText,
-                onValueChange = { companyNameText = it },
-                label = { Text("Company name (blank = ProGlass)") },
-                modifier = Modifier.fillMaxWidth(), singleLine = true,
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = companyLocationText,
-                onValueChange = { companyLocationText = it },
-                label = { Text("Company location / address line") },
-                modifier = Modifier.fillMaxWidth(), singleLine = true,
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = companyTrnText,
-                onValueChange = { companyTrnText = it },
-                label = { Text("TRN / VAT number") },
-                modifier = Modifier.fillMaxWidth(), singleLine = true,
-            )
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = {
-                scope.launch {
-                    store.setCurrency(currencyText.ifBlank { "AED" })
-                    store.setDefaultTaxPercent(taxText.toDoubleOrNull() ?: 5.0)
-                    store.setCompany(companyNameText, companyLocationText, companyTrnText)
-                    savedPopup = "Your preferences were saved."
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("DEFAULT TAX % ON NEW PROFORMAS", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = taxText,
+                        onValueChange = { taxText = it.filter { c -> c.isDigit() || c == '.' } },
+                        placeholder = { Text("e.g. 5") },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = clayFieldColors(),
+                    )
                 }
-            }, modifier = Modifier.fillMaxWidth()) { Text("Save defaults") }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("COMPANY NAME", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = companyNameText,
+                        onValueChange = { companyNameText = it },
+                        placeholder = { Text("e.g. Al Futtaim Facades LLC") },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = clayFieldColors(),
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("COMPANY LOCATION / ADDRESS", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = companyLocationText,
+                        onValueChange = { companyLocationText = it },
+                        placeholder = { Text("e.g. Industrial Area, Al Quoz, Dubai") },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = clayFieldColors(),
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("TRN / VAT NUMBER", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = companyTrnText,
+                        onValueChange = { companyTrnText = it },
+                        placeholder = { Text("e.g. 100XXXXXXXXX003") },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = clayFieldColors(),
+                    )
+                }
+                Button(
+                    onClick = {
+                        scope.launch {
+                            store.setCurrency(currencyText.ifBlank { "AED" })
+                            store.setDefaultTaxPercent(taxText.toDoubleOrNull() ?: 5.0)
+                            store.setCompany(companyNameText, companyLocationText, companyTrnText)
+                            savedPopup = "Your preferences were saved."
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    shape = RoundedCornerShape(16.dp),
+                ) { Text("Save defaults", fontWeight = FontWeight.Bold) }
+            }
         }
 
-        GlassCard {
-            SectionTitle("Legal & licences")
-            Spacer(Modifier.height(4.dp))
-            LegalRow(Icons.Filled.Description, "Terms & Conditions of Use", "Rules for using ProGlass", onOpenTerms)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            LegalRow(Icons.Filled.Lock, "Privacy Policy", "How your data stays on this device", onOpenPrivacy)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            LegalRow(Icons.Filled.List, "Open-source licences", "Third-party components & licences", onOpenLicenses)
-        }
+        // ── Legal & licences ──
+        AboutSectionHeader("LEGAL & LICENCES")
+        AboutLegalRow("Terms & Conditions of Use", onOpenTerms)
+        AboutLegalRow("Privacy Policy", onOpenPrivacy)
+        AboutLegalRow("Open-source licences", onOpenLicenses)
 
-        GlassCard {
-            SectionTitle("App information")
-            Spacer(Modifier.height(4.dp))
-            InfoKvRow("Version", APP_VERSION_LABEL)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            InfoKvRow("Package", "com.proglass")
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            InfoKvRow("Android", "8.0+ (API 26) · Target 15 (API 35)")
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            InfoKvRow("Permissions", "None")
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            InfoKvRow("Internet", "Not used — fully offline")
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            InfoKvRow("Ads & analytics", "None")
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            InfoKvRow("Data storage", "On this device only")
-            Spacer(Modifier.height(8.dp))
+        // ── App information ──
+        AboutSectionHeader("APP INFORMATION", "5 items")
+        AboutInfoCard("PACKAGE", "com.proglass", "ID")
+        AboutInfoCard("COMPATIBILITY", "Android 8.0 (API 26) – Target Android 15 (API 35)", "Android", chipStyle = 1)
+        AboutInfoCard("PERMISSIONS & PRIVACY", "None — offline-only, no internet connection used.", "Offline", chipStyle = 2)
+        Box(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.tertiaryContainer)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "DISCLAIMER",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+                Text(
+                    "Estimator and document tool — verify sizes, rates, taxes, and cutting plans against your supplier sheets and local regulations before production or billing.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+            }
+        }
+        Box(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
             Text(
-                "ProGlass is an estimator and document tool. Always verify sizes, rates, taxes and cutting plans against your supplier sheets and local regulations before production or billing.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                "© ${java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)} ProGlass. All rights reserved.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+
         savedPopup?.let { msg ->
             SaveSuccessDialog(title = "Preferences Saved", message = msg) { savedPopup = null }
         }
-        Text(
-            "© ${java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)} ProGlass. All rights reserved.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 

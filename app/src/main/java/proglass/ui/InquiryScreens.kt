@@ -363,6 +363,14 @@ fun InquiryEditorScreen(
     // Specification builder fields (glass type, panes, spacer…) stay under the
     // header dropdown by default — the editor opens on the glass list/table.
     var collapsedSpecs by remember(inquiryId) { mutableStateOf(specs.indices.toSet()) }
+    // Stable callbacks (remembered once per inquiry): keeps table rows
+    // skippable so typing in one row never recomposes the whole table.
+    val onTableLineChange = remember(inquiryId) {
+        { idx: Int, updated: GlassLine -> lines[idx] = updated }
+    }
+    val onTableLineDelete = remember(inquiryId) {
+        { idx: Int -> lines.removeAt(idx) }
+    }
 
     fun snapshot(id: String = savedId ?: ""): Inquiry = Inquiry(
         id = id, number = number, reference = reference,
@@ -725,8 +733,8 @@ fun InquiryEditorScreen(
                             showPrice = false,
                             currency = "",
                             perimeterFactor = sec.perimeterFactor,
-                            onLineChange = { idx, updated -> lines[idx] = updated },
-                            onDelete = { idx -> lines.removeAt(idx) },
+                            onLineChange = onTableLineChange,
+                            onDelete = onTableLineDelete,
                         )
                         AddGlassLineControls(
                             lineCount = specLineIndexes.size,
