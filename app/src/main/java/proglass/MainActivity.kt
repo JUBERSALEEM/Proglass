@@ -11,7 +11,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import proglass.ui.ProGlassBottomBar
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -200,6 +203,40 @@ private fun AppRoot() {
             onAccept = { scope.launch { store.setTermsAccepted(true) } },
             onOpenTerms = { push(Screen.Terms) },
             onOpenPrivacy = { push(Screen.Privacy) },
+        )
+    }
+
+    // Data-recovery notice (Phase 1 corrections, DA-01): shown exactly once
+    // after a backup recovery or a fresh start following unrecoverable
+    // damage, until the user acknowledges it. Backed by snapshot state in
+    // AppStore, so ordinary recompositions never re-show it. Quarantined
+    // files are preserved on disk (see StoreFile).
+    store.loadWarning?.takeIf { !store.loadWarningAcknowledged }?.let { warning ->
+        AlertDialog(
+            onDismissRequest = { store.acknowledgeLoadWarning() },
+            title = {
+                Text(
+                    if (store.loadWarningRecovered) "Your data was recovered"
+                    else "Saved data could not be loaded"
+                )
+            },
+            text = { Text(warning) },
+            confirmButton = {
+                TextButton(onClick = { store.acknowledgeLoadWarning() }) { Text("I understand") }
+            },
+        )
+    }
+
+    // Save-failure notice (Phase 1 corrections): a failed persist is
+    // reported as a failure — never silently, never as a success.
+    store.saveError?.let { error ->
+        AlertDialog(
+            onDismissRequest = { store.acknowledgeSaveError() },
+            title = { Text("Could not save") },
+            text = { Text(error) },
+            confirmButton = {
+                TextButton(onClick = { store.acknowledgeSaveError() }) { Text("OK") }
+            },
         )
     }
     }

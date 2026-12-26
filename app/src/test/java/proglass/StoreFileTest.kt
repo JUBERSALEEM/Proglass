@@ -13,6 +13,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -201,6 +205,49 @@ class StoreFileTest {
         assertEquals(latest.get().toString(), content)
         val loaded = store.load(parse) as StoreFile.LoadOutcome.Loaded
         assertEquals(content, loaded.value)
+    }
+
+    @Test
+    fun liveReplacementFailurePreservesLastValidCopyAndFails() = runBlocking {
+        store.saveAtomically { "v1" }
+        store.saveAtomically { "v2" } // live=v2, backup=v1
+
+        // Backup rotation succeeds; only the live-file atomic replacement fails.
+        store.atomicMove = { tmp, target ->
+            if (target == store.file) throw IOException("simulated replacement failure")
+            Files.move(
+                tmp.toPath(), target.toPath(),
+                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
+            )
+        }
+        val failed = runCatching { store.saveAtomically { "v3" } }
+
+        // The save reports failure (no silent non-atomic fallback)...
+        assertTrue(failed.isFailure)
+        // ...the previous valid document is untouched...
+        assertEquals("v2", store.file.readText())
+        // ...(rotated to backup before the failed replacement)...
+        assertEquals("v2", store.backupFile.readText())
+        // ...no tmp debris remains...
+        assertTrue(dir.listFiles().orEmpty().none { it.name.endsWith(".tmp") })
+        // ...and the last-known-good data still loads.
+        val loaded = store.load(parse) as StoreFile.LoadOutcome.Loaded
+        assertEquals("v2", loaded.value)
+    }
+
+    @Test
+    fun unsupportedAtomicMoveFailsSafelyWithoutTouchingLiveFile() = runBlocking {
+        store.saveAtomically { "v1" }
+
+        store.atomicMove = { _, _ ->
+            throw AtomicMoveNotSupportedException(null, null, "simulated unsupported")
+        }
+        val failed = runCatching { store.saveAtomically { "v2" } }
+
+        assertTrue(failed.isFailure)
+        assertEquals("v1", store.file.readText())
+        assertFalse(store.backupFile.exists())
+        assertTrue(dir.listFiles().orEmpty().none { it.name.endsWith(".tmp") })
     }
 
     private companion object {

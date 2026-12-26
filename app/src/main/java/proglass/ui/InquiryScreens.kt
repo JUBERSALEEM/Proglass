@@ -394,11 +394,15 @@ fun InquiryEditorScreen(
         }
         scope.launch {
             val saved = store.saveInquiry(draft)
-            savedId = saved.id
-            number = saved.number
-            message = "Saved ${saved.number}"
-            savedPopup = "Inquiry ${saved.number} saved successfully."
-            onSaved?.invoke(saved)
+            // Gate success UI on the persist outcome: a failed save shows
+            // the root save-error dialog instead of a false success.
+            if (store.saveError == null) {
+                savedId = saved.id
+                number = saved.number
+                message = "Saved ${saved.number}"
+                savedPopup = "Inquiry ${saved.number} saved successfully."
+                onSaved?.invoke(saved)
+            }
         }
     }
 

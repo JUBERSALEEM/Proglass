@@ -4,6 +4,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * Crash-safe file engine for the single-document JSON store (Phase 1 —
@@ -48,6 +50,24 @@ class StoreFile(
     private val backupName: String get() = baseName.removeSuffix(".json") + ".bak.json"
 
     private val mutex = Mutex()
+
+    /**
+     * Atomic replacement operation (tmp -> target, same directory/filesystem).
+     * [Files.move] with [StandardCopyOption.ATOMIC_MOVE] is available since
+     * API 26 — exactly the app's minSdk — and both files live in the same
+     * directory, so the move is a single atomic rename on the internal
+     * filesystem. Internal seam so regression tests can simulate replacement
+     * failure. Any failure propagates to the caller (see [writeAtomically]):
+     * there is deliberately **no** non-atomic copy fallback.
+     */
+    internal var atomicMove: (File, File) -> Unit = { tmp, target ->
+        Files.move(
+            tmp.toPath(),
+            target.toPath(),
+            StandardCopyOption.ATOMIC_MOVE,
+            StandardCopyOption.REPLACE_EXISTING,
+        )
+    }
 
     sealed interface LoadOutcome<out T> {
         /** [value] parsed successfully; [fromBackup] marks backup recovery. */
@@ -122,11 +142,12 @@ class StoreFile(
     }
 
     /**
-     * Writes [bytes] to [target] via tmp-file + fsync + rename. The rename
-     * replaces the target atomically on the same filesystem; a copy fallback
-     * (followed by another fsync) covers exotic filesystems where rename
-     * refuses to overwrite. On any failure the tmp file is removed and the
-     * target is left untouched.
+     * Writes [bytes] to [target] via tmp-file + fsync + atomic rename
+     * ([atomicMove]). On any failure — including filesystems that cannot
+     * honour ATOMIC_MOVE — the tmp file is removed, the exception
+     * propagates (the save has failed; it is never silently "completed"
+     * by a non-atomic copy), and [target] is left untouched, so the
+     * previous document and its last-known-good backup remain intact.
      */
     private fun writeAtomically(target: File, bytes: ByteArray) {
         val tmp = File(dir, target.name + ".tmp")
@@ -136,11 +157,7 @@ class StoreFile(
                 out.flush()
                 out.channel.force(true)
             }
-            if (!tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
-                FileOutputStream(target).use { it.channel.force(true) }
-                tmp.delete()
-            }
+            atomicMove(tmp, target)
             syncDir()
         } catch (e: Exception) {
             runCatching { tmp.delete() }

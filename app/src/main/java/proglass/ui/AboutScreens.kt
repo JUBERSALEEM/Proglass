@@ -378,7 +378,10 @@ fun AboutScreen(
                             store.setCurrency(currencyText.ifBlank { "AED" })
                             store.setDefaultTaxPercent(taxText.toDoubleOrNull() ?: 5.0)
                             store.setCompany(companyNameText, companyLocationText, companyTrnText)
-                            savedPopup = "Your preferences were saved."
+                            // Only claim success if the persist actually worked.
+                            if (store.saveError == null) {
+                                savedPopup = "Your preferences were saved."
+                            }
                         }
                     },
                     modifier = Modifier.fillMaxWidth().height(50.dp),

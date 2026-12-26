@@ -19,6 +19,7 @@ import proglass.model.SpecSection
 import proglass.model.ProformaInvoice
 import proglass.model.StockSheet
 import proglass.model.newId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -57,12 +58,37 @@ class AppStore(context: Context) {
 
     /**
      * Set when [load] recovered from the backup copy or found corrupt data
-     * that had to be quarantined (Phase 1, DA-01). Diagnostic-only for now;
-     * the UI will surface it in a later phase. Corrupt files are preserved
-     * on disk — see [StoreFile.LoadOutcome.quarantined].
+     * that had to be quarantined (Phase 1, DA-01). Surfaced once by the
+     * root UI (see MainActivity) until the user acknowledges it — never
+     * shown repeatedly on recomposition. Corrupt files are preserved on
+     * disk — see [StoreFile.LoadOutcome.quarantined].
      */
-    @Volatile var loadWarning: String? = null
+    var loadWarning by mutableStateOf<String?>(null)
         private set
+
+    /** True when [loadWarning] describes a successful backup recovery. */
+    var loadWarningRecovered by mutableStateOf(false)
+        private set
+
+    /** User has seen and dismissed the current [loadWarning]. */
+    var loadWarningAcknowledged by mutableStateOf(false)
+        private set
+
+    fun acknowledgeLoadWarning() {
+        loadWarningAcknowledged = true
+    }
+
+    /**
+     * User-readable message when the last persist failed (storage error);
+     * null after any successful save. Editor "saved" popups are gated on
+     * this so a failed save is never reported as a success.
+     */
+    var saveError by mutableStateOf<String?>(null)
+        private set
+
+    fun acknowledgeSaveError() {
+        saveError = null
+    }
 
     var inquiries by mutableStateOf<List<Inquiry>>(emptyList())
         private set
@@ -110,17 +136,22 @@ class AppStore(context: Context) {
             when (val outcome = storeFile.load { text -> JSONObject(text).also { applyRoot(it) } }) {
                 is StoreFile.LoadOutcome.Empty -> {
                     if (outcome.quarantined.isNotEmpty()) {
-                        loadWarning = "The saved data file was damaged and could not be read. " +
-                            "It has been kept safely on this device for recovery; the app started with a fresh store."
+                        loadWarningRecovered = false
+                        loadWarning = "The saved data file was damaged and could not be read, " +
+                            "so your previous documents could not be loaded. The damaged file has been " +
+                            "kept safely on this device for recovery, and the app has started with a fresh store."
                     }
                     seedDefaults()
-                    persistLocked()
+                    persist()
                 }
                 is StoreFile.LoadOutcome.Loaded -> {
                     // State was already applied by the trial parse above.
                     if (outcome.fromBackup) {
-                        loadWarning = "The saved data file was damaged. Your business data was " +
-                            "recovered automatically from the backup copy; the damaged file was kept for recovery."
+                        loadWarningRecovered = true
+                        loadWarning = "The saved data file on this device was damaged and could not be read. " +
+                            "Your business data was recovered automatically from the backup copy, and the " +
+                            "damaged file has been kept safely on this device. Please check that your " +
+                            "documents look complete."
                     }
                 }
             }
@@ -424,7 +455,27 @@ class AppStore(context: Context) {
     }
 
     // ── Persistence ──────────────────────────────────────────────────────────
-    private suspend fun persist() = withContext(Dispatchers.IO) { persistLocked() }
+    /**
+     * Persists current state. On failure the error is recorded in
+     * [saveError] (user-readable, no stack trace) instead of propagating:
+     * list actions must not crash the app, and editor "saved" popups are
+     * gated on [saveError] so a failed save is never shown as a success.
+     * A successful save clears [saveError]. Previous on-disk data (live
+     * file + last-known-good backup) is untouched by a failed persist —
+     * see [StoreFile]. Cancellation is always rethrown.
+     */
+    private suspend fun persist() {
+        try {
+            withContext(Dispatchers.IO) { persistLocked() }
+            saveError = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            saveError = "Your changes could not be saved on this device. " +
+                "Your previously saved data is unchanged. Please check that the device " +
+                "has free storage space, then try saving again."
+        }
+    }
 
     /**
      * Saves current state through [StoreFile] (Phase 1, DA-02/RB-09):
@@ -432,8 +483,9 @@ class AppStore(context: Context) {
      * *inside* the lock so the newest state always wins (no lost updates),
      * the previous document is kept as the last-known-good backup, and the
      * replacement is atomic + fsynced — an interrupted write leaves the
-     * previous good document in place. I/O failures propagate to the caller
-     * after the tmp file has been cleaned up.
+     * previous good document in place. I/O failures propagate to [persist]
+     * (after the tmp file has been cleaned up), which records them in
+     * [saveError] for the UI instead of crashing.
      */
     private suspend fun persistLocked() {
         storeFile.saveAtomically { buildRoot().toString() }

@@ -169,10 +169,14 @@ fun LpoEditorScreen(store: AppStore, lpoId: String?, onBack: () -> Unit) {
         }
         scope.launch {
             val saved = store.saveLpo(snapshot())
-            savedId = saved.id
-            number = saved.number
-            message = "Saved ${saved.number}"
-            savedPopup = "LPO ${saved.number} saved successfully."
+            // Gate success UI on the persist outcome: a failed save shows
+            // the root save-error dialog instead of a false success.
+            if (store.saveError == null) {
+                savedId = saved.id
+                number = saved.number
+                message = "Saved ${saved.number}"
+                savedPopup = "LPO ${saved.number} saved successfully."
+            }
         }
     }
 
