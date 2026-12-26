@@ -1,4 +1,6 @@
 package proglass.ui
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -79,6 +81,7 @@ fun OptimizationScreen(store: AppStore, onBack: () -> Unit) {
             add(PieceSpec(newId(), "1200x1500", 1200, 1500, 10, 6, "Clear"))
         }
     }
+    var showOptSettings by remember { mutableStateOf(false) }
     var allowRotation by remember { mutableStateOf(true) }
     var pattern by remember { mutableStateOf(PlatePattern.YIELD) }
     var splitRule by remember { mutableStateOf(SplitRule.AREA_FIT) }
@@ -237,7 +240,21 @@ fun OptimizationScreen(store: AppStore, onBack: () -> Unit) {
 
             // ══ Settings ══
             GlassCard {
-                SectionTitle("Optimizer settings")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Optimizer settings",
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    IconButton(onClick = { showOptSettings = !showOptSettings }) {
+                        Icon(
+                            if (showOptSettings) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                            contentDescription = if (showOptSettings) "Hide optimizer settings" else "Show optimizer settings",
+                        )
+                    }
+                }
+                if (showOptSettings) {
                 ToggleRow("Allow rotation (90°)", allowRotation) { allowRotation = it }
                 ToggleRow("Multi-strategy search (recommended)", multiStart) { multiStart = it }
                 Spacer(Modifier.height(8.dp))
@@ -268,6 +285,7 @@ fun OptimizationScreen(store: AppStore, onBack: () -> Unit) {
                         "House margins apply per thickness. Thick glass (≥9mm) uses LM/RM/BM 50mm, TM 0mm, breakout 50mm.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
                 }
             }
 

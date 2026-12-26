@@ -1,4 +1,5 @@
 package proglass.ui
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ButtonDefaults
@@ -847,7 +848,7 @@ private fun CellTextField(
                     Modifier.fillMaxWidth().height(42.dp)
                         .border(
                             width = if (focused) 1.5.dp else 1.dp,
-                            color = if (focused) scheme.primary.copy(alpha = 0.7f) else scheme.outlineVariant.copy(alpha = 0.45f),
+                            color = if (focused) scheme.primary.copy(alpha = 0.7f) else scheme.outlineVariant.copy(alpha = 0.32f),
                             shape = RoundedCornerShape(8.dp),
                         )
                         .background(scheme.surface.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
@@ -889,7 +890,7 @@ private fun CellHeader(text: String, modifier: Modifier = Modifier, align: TextA
 private val GLASS_REF_W = 104
 private val DIM_W = 54
 private val QTY_W = 46
-private val CALC_W = 66
+private val CALC_W = 76
 private val PRICE_W = 82
 private val TOTAL_W = 92
 private val DEL_W = 38
@@ -910,51 +911,21 @@ fun GlassLineTable(
     onDelete: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var paneView by remember { mutableStateOf(0) } // 0 = Pane 1, 1 = Pane 2, 2 = All
+    // 0 = SQM columns (SQM, TOTAL SQM, SQM2, TOTAL SQM2) · 1 = LM columns (LM1, LM2).
+    // Switched by the dropdown in the calc column header itself.
+    var metricMode by remember { mutableStateOf(0) }
+    var headerMenuOpen by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
     val scheme = MaterialTheme.colorScheme
-    val calcColumns: List<String> = when (paneView) {
-        1 -> listOf("SQM2", "TOTAL SQM2", "LM2")
-        2 -> listOf("SQM", "TOTAL SQM", "SQM2", "TOTAL SQM2", "LM1", "LM2")
-        else -> listOf("SQM", "TOTAL SQM", "LM1")
+    val calcColumns: List<String> = if (metricMode == 1) {
+        listOf("LM1", "LM2")
+    } else {
+        listOf("SQM", "TOTAL SQM", "SQM2", "TOTAL SQM2")
     }
     val totalWidthDp = GLASS_REF_W + DIM_W * 4 + QTY_W + CALC_W * calcColumns.size +
         (if (showPrice) PRICE_W + TOTAL_W else 0) + DEL_W
-    Column(modifier) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                when (paneView) {
-                    1 -> "Showing Pane 2 · SQM2/LM2 (auto)"
-                    2 -> "Showing all panes · SQM & LM (auto)"
-                    else -> "Showing Pane 1 · SQM1/LM1 (auto)"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant,
-            )
-            ClayDropdown(
-                label = "SQM / LM columns",
-                value = when (paneView) {
-                    1 -> "Pane 2 · SQM2/LM2"
-                    2 -> "All panes"
-                    else -> "Pane 1 · SQM1/LM1"
-                },
-                options = listOf("Pane 1 · SQM1/LM1", "Pane 2 · SQM2/LM2", "All panes"),
-                onSelect = { sel ->
-                    paneView = when (sel) {
-                        "Pane 2 · SQM2/LM2" -> 1
-                        "All panes" -> 2
-                        else -> 0
-                    }
-                },
-                modifier = Modifier.width(172.dp),
-            )
-        }
-        Spacer(Modifier.height(6.dp))
 
+    Column(modifier) {
         Column(
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
@@ -962,7 +933,7 @@ fun GlassLineTable(
         ) {
             Box(Modifier.horizontalScroll(scrollState)) {
                 Column(Modifier.width(totalWidthDp.dp)) {
-                    // Header
+                    // Header — first calc header carries the SQM/LM dropdown.
                     Row(Modifier.fillMaxWidth().background(scheme.primary)) {
                         CellHeader("GLASS REF", Modifier.width(GLASS_REF_W.dp), TextAlign.Start)
                         CellHeader("W1", Modifier.width(DIM_W.dp))
@@ -970,7 +941,50 @@ fun GlassLineTable(
                         CellHeader("W2", Modifier.width(DIM_W.dp))
                         CellHeader("H2", Modifier.width(DIM_W.dp))
                         CellHeader("QTY", Modifier.width(QTY_W.dp))
-                        calcColumns.forEach { c -> CellHeader(c, Modifier.width(CALC_W.dp)) }
+                        // Column-header dropdown: SQM ⇄ LM
+                        Box(Modifier.width(CALC_W.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clickable { headerMenuOpen = true }
+                                    .padding(horizontal = 4.dp, vertical = 9.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    calcColumns.first(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                )
+                                Icon(
+                                    Icons.Filled.ArrowDropDown,
+                                    contentDescription = "Switch calculated columns SQM or LM",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = headerMenuOpen,
+                                onDismissRequest = { headerMenuOpen = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("SQM — area columns") },
+                                    trailingIcon = if (metricMode == 0) {
+                                        { Icon(Icons.Filled.Check, contentDescription = "Selected") }
+                                    } else null,
+                                    onClick = { metricMode = 0; headerMenuOpen = false },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("LM — linear metres") },
+                                    trailingIcon = if (metricMode == 1) {
+                                        { Icon(Icons.Filled.Check, contentDescription = "Selected") }
+                                    } else null,
+                                    onClick = { metricMode = 1; headerMenuOpen = false },
+                                )
+                            }
+                        }
+                        calcColumns.drop(1).forEach { c -> CellHeader(c, Modifier.width(CALC_W.dp)) }
                         if (showPrice) {
                             CellHeader("PRICE", Modifier.width(PRICE_W.dp))
                             CellHeader("TOTAL", Modifier.width(TOTAL_W.dp))
@@ -986,30 +1000,22 @@ fun GlassLineTable(
                     }
                     indexedLines.forEachIndexed { rowIdx, (globalIdx, line) ->
                         val m = proglass.core.LineCalc.metrics(line, perimeterFactor)
-                        val calcValues: List<Pair<String, Boolean>> = when (paneView) {
-                            1 -> listOf(
-                                proglass.core.SqmCalc.fmt3(m.sqm2) to false,
-                                proglass.core.SqmCalc.fmt3(m.totalSqm2) to true,
+                        val calcValues: List<Pair<String, Boolean>> = if (metricMode == 1) {
+                            listOf(
+                                proglass.core.SqmCalc.fmt3(m.lm1) to false,
                                 proglass.core.SqmCalc.fmt3(m.lm2) to false,
                             )
-                            2 -> listOf(
+                        } else {
+                            listOf(
                                 proglass.core.SqmCalc.fmt3(m.sqm1) to false,
                                 proglass.core.SqmCalc.fmt3(m.totalSqm) to true,
                                 proglass.core.SqmCalc.fmt3(m.sqm2) to false,
                                 proglass.core.SqmCalc.fmt3(m.totalSqm2) to true,
-                                proglass.core.SqmCalc.fmt3(m.lm1) to false,
-                                proglass.core.SqmCalc.fmt3(m.lm2) to false,
-                            )
-                            else -> listOf(
-                                proglass.core.SqmCalc.fmt3(m.sqm1) to false,
-                                proglass.core.SqmCalc.fmt3(m.totalSqm) to true,
-                                proglass.core.SqmCalc.fmt3(m.lm1) to false,
                             )
                         }
                         Row(
                             Modifier.fillMaxWidth()
                                 .background(if (rowIdx % 2 == 1) scheme.surfaceVariant.copy(alpha = 0.45f) else Color.Transparent)
-                                .border(width = 0.dp, color = Color.Transparent)
                                 .padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -1018,14 +1024,31 @@ fun GlassLineTable(
                                 onValue = { onLineChange(globalIdx, line.copy(glassRef = it)) },
                                 modifier = Modifier.width(GLASS_REF_W.dp), align = TextAlign.Start,
                             )
-                            CellTextField(line.w1.toString(), true, { onLineChange(globalIdx, line.copy(w1 = it.toIntOrNull() ?: 0)) }, Modifier.width(DIM_W.dp))
-                            CellTextField(line.h1.toString(), true, { onLineChange(globalIdx, line.copy(h1 = it.toIntOrNull() ?: 0)) }, Modifier.width(DIM_W.dp))
-                            CellTextField(line.w2.toString(), true, { onLineChange(globalIdx, line.copy(w2 = it.toIntOrNull() ?: 0)) }, Modifier.width(DIM_W.dp))
-                            CellTextField(line.h2.toString(), true, { onLineChange(globalIdx, line.copy(h2 = it.toIntOrNull() ?: 0)) }, Modifier.width(DIM_W.dp))
+                            // Dimension fields stay EMPTY (not 0) until typed.
                             CellTextField(
-                                line.qty.toString(), true,
-                                { onLineChange(globalIdx, line.copy(qty = it.toIntOrNull() ?: 0)) },
-                                Modifier.width(QTY_W.dp), bold = true, color = scheme.secondary,
+                                value = if (line.w1 == 0) "" else line.w1.toString(), numeric = true,
+                                onValue = { onLineChange(globalIdx, line.copy(w1 = it.toIntOrNull() ?: 0)) },
+                                modifier = Modifier.width(DIM_W.dp),
+                            )
+                            CellTextField(
+                                value = if (line.h1 == 0) "" else line.h1.toString(), numeric = true,
+                                onValue = { onLineChange(globalIdx, line.copy(h1 = it.toIntOrNull() ?: 0)) },
+                                modifier = Modifier.width(DIM_W.dp),
+                            )
+                            CellTextField(
+                                value = if (line.w2 == 0) "" else line.w2.toString(), numeric = true,
+                                onValue = { onLineChange(globalIdx, line.copy(w2 = it.toIntOrNull() ?: 0)) },
+                                modifier = Modifier.width(DIM_W.dp),
+                            )
+                            CellTextField(
+                                value = if (line.h2 == 0) "" else line.h2.toString(), numeric = true,
+                                onValue = { onLineChange(globalIdx, line.copy(h2 = it.toIntOrNull() ?: 0)) },
+                                modifier = Modifier.width(DIM_W.dp),
+                            )
+                            CellTextField(
+                                value = line.qty.toString(), numeric = true,
+                                onValue = { onLineChange(globalIdx, line.copy(qty = it.toIntOrNull() ?: 0)) },
+                                modifier = Modifier.width(QTY_W.dp), bold = true, color = scheme.secondary,
                             )
                             calcValues.forEach { (v, b) ->
                                 CellReadOnly(v, bold = b, modifier = Modifier.width(CALC_W.dp))

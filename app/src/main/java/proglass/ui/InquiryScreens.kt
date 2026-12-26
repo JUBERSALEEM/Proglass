@@ -346,7 +346,6 @@ fun InquiryEditorScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showPreview by remember { mutableStateOf(false) }
     var showOtherDetails by remember { mutableStateOf(false) }
-    var collapsedSpecs by remember { mutableStateOf(emptySet<Int>()) }
     val lines = remember(inquiryId) {
         mutableStateListOf<GlassLine>().apply {
             val src = original?.lines.orEmpty()
@@ -359,6 +358,10 @@ fun InquiryEditorScreen(
             addAll(original?.specs?.takeIf { it.isNotEmpty() } ?: listOf(SpecSection()))
         }
     }
+
+    // Specification builder fields (glass type, panes, spacer…) stay under the
+    // header dropdown by default — the editor opens on the glass list/table.
+    var collapsedSpecs by remember(inquiryId) { mutableStateOf(specs.indices.toSet()) }
 
     fun snapshot(id: String = savedId ?: ""): Inquiry = Inquiry(
         id = id, number = number, reference = reference,

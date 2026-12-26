@@ -17,7 +17,7 @@ Package: `com.proglass` · Min Android 8.0 (API 26) · Target Android 15 (API 35
 - PDF export, duplicate, delete, and one-tap **Convert to Proforma Invoice**
 - **Quick-create dialog** ("Create & Enter Glass") opens the glass-line entry view: compact, horizontally scrollable glass table per specification (Glass Ref, W1, H1, W2, H2, Qty + auto SQM/LM columns) so maximum rows stay visible on mobile
 - **Bulk add rows:** "+N rows" asks for a count (e.g. 25 → OK) and generates that many empty rows under the specification
-- **SQM/LM column selector:** Pane 1 (SQM1/LM1 = W1×H1), Pane 2 (SQM2/LM2 = W2×H2) or All panes; document preview opens as a PDF-style popup ("Open Preview") and **Export/Share is a popup menu** (share/save × Excel/CSV/PDF)
+- **SQM/LM header dropdown:** tap the SQM column header to switch between SQM columns (SQM · TOTAL SQM from W1×H1, SQM2 · TOTAL SQM2 from W2×H2) and LM columns (LM1 · LM2); dimension fields stay empty until typed; document preview opens as a PDF-style popup ("Open Preview") and **Export/Share is a popup menu** (share/save × Excel/CSV/PDF)
 
 ### 🧾 Proforma Invoice (from reference Steps 4, 5, 6)
 - **Step 4 — Spec generator (also duplicated inside Inquiry specs):** SGU / DGU / LAM / DGU+LAM sections with **separate dropdown fields** — thickness (3/4/5/6/8/10/12/15/19/25 mm), colour, finish per pane, and a separate spacer section (size + type dropdowns: Normal (Silver) — printed as ASP — Black ASP, Warm Edge, DPS). Builds generate the specification label printed on the A4 document. **No per-SQM price calculation anywhere** — Price per SQM is entered manually on each Step 5 row.
