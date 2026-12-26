@@ -743,6 +743,14 @@ private fun ToggleRowPlain(checked: Boolean, onChange: (Boolean) -> Unit) {
     androidx.compose.material3.Switch(checked = checked, onCheckedChange = onChange)
 }
 
+@Composable
+private fun SummaryMoneyRow(label: String, value: Double, currency: String, bold: Boolean = false) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
+        Text(Money.fmt(value, currency), fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold, color = if (bold) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+    }
+}
+
 // ── Summary & invoice details ───────────────────────────────────────────────
 
 @Composable
@@ -816,20 +824,14 @@ private fun StepSummary(
     GlassCard {
         SectionTitle("Summary")
         Spacer(Modifier.height(6.dp))
-        fun row(label: String, value: Double, bold: Boolean = false) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
-                Text(Money.fmt(value, currency), fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold, color = if (bold) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-            }
-        }
-        row("Glass value (Step 5)", totals.glassValue)
-        row("Other charges (Step 6)", totals.otherCharges)
-        row("Subtotal", totals.subtotal)
-        if (discountPercent > 0) row("Discount (${discountPercent}%)", -totals.discountAmount)
-        row("Taxable amount", totals.taxable)
-        row("Tax (${currency} ${taxPercent}%)", totals.taxAmount)
+        SummaryMoneyRow("Glass value (Step 5)", totals.glassValue, currency)
+        SummaryMoneyRow("Other charges (Step 6)", totals.otherCharges, currency)
+        SummaryMoneyRow("Subtotal", totals.subtotal, currency)
+        if (discountPercent > 0) SummaryMoneyRow("Discount (${discountPercent}%)", -totals.discountAmount, currency)
+        SummaryMoneyRow("Taxable amount", totals.taxable, currency)
+        SummaryMoneyRow("Tax (${currency} ${taxPercent}%)", totals.taxAmount, currency)
         Spacer(Modifier.height(6.dp))
-        row("GRAND TOTAL", totals.grandTotal, bold = true)
+        SummaryMoneyRow("GRAND TOTAL", totals.grandTotal, currency, bold = true)
         Spacer(Modifier.height(8.dp))
         Button(onClick = onSave, modifier = Modifier.fillMaxWidth()) { Text("Save Proforma Invoice") }
     }

@@ -290,20 +290,14 @@ fun OptimizationScreen(store: AppStore, onBack: () -> Unit) {
                 GlassCard {
                     SectionTitle("Result summary")
                     Spacer(Modifier.height(6.dp))
-                    fun kv(k: String, v: String, bold: Boolean = false) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(k, style = MaterialTheme.typography.bodyMedium)
-                            Text(v, fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold, color = if (bold) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
-                    kv("Pieces placed", "${res.totalPlaced} / ${res.totalPieces}")
-                    kv("Sheets used (new stock)", res.newSheets.size.toString(), true)
-                    kv("Remnant sheets reused", res.remnantSheets.size.toString())
-                    kv("Overall utilisation", String.format("%.2f%%", res.overallUtilization * 100), true)
-                    kv("Stock area", "${SqmCalc.fmt3(res.totalStockSqm)} SQM")
-                    kv("Waste (incl. margins/kerf)", "${SqmCalc.fmt3(res.wasteSqm)} SQM")
-                    kv("Total cuts", res.totalCutSteps.toString())
-                    if (stockCost > 0) kv("Stock cost estimate", Money.fmt(stockCost, store.currency))
+                    ResultKvRow("Pieces placed", "${res.totalPlaced} / ${res.totalPieces}")
+                    ResultKvRow("Sheets used (new stock)", res.newSheets.size.toString(), true)
+                    ResultKvRow("Remnant sheets reused", res.remnantSheets.size.toString())
+                    ResultKvRow("Overall utilisation", String.format("%.2f%%", res.overallUtilization * 100), true)
+                    ResultKvRow("Stock area", "${SqmCalc.fmt3(res.totalStockSqm)} SQM")
+                    ResultKvRow("Waste (incl. margins/kerf)", "${SqmCalc.fmt3(res.wasteSqm)} SQM")
+                    ResultKvRow("Total cuts", res.totalCutSteps.toString())
+                    if (stockCost > 0) ResultKvRow("Stock cost estimate", Money.fmt(stockCost, store.currency))
                     if (res.unplaced.isNotEmpty()) {
                         Spacer(Modifier.height(6.dp))
                         Text("⚠ Unplaced pieces — add stock or raise sheet limits:", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
@@ -433,6 +427,14 @@ fun OptimizationScreen(store: AppStore, onBack: () -> Unit) {
             },
             confirmButton = { TextButton(onClick = { showPiPicker = false }) { Text("Cancel") } },
         )
+    }
+}
+
+@Composable
+private fun ResultKvRow(k: String, v: String, bold: Boolean = false) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(k, style = MaterialTheme.typography.bodyMedium)
+        Text(v, fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold, color = if (bold) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
     }
 }
 
