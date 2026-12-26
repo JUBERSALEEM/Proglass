@@ -7,22 +7,24 @@
 
 | Aspect | State |
 |---|---|
-| Code change | **IMPLEMENTED** (commit `eb53ea2`) |
-| Compile verification | **DONE** — CI `assembleDebug` SUCCESS (run 51987883467) |
-| Unit-test execution | **NOT DONE** — 12 tests written, **0 executed** (no JDK in sandbox; CI workflow runs no tests). Not compile-verified either: `assembleDebug` does not compile test sources |
-| User approval of result | **PENDING** — execution was user-approved; the outcome now awaits user review |
+| Code change | **IMPLEMENTED** (`eb53ea2`) + **verification corrections** (`5b6ceba`, see below) |
+| Compile verification | **DONE** — CI `assembleDebug` SUCCESS (runs 51987883467, 51989416824, 51989712212-build-step) |
+| Unit-test execution | **DONE** — CI `testDebugUnitTest`: **25 tests, 0 failures, 0 errors, 0 skipped** (run 51990130958; also green on 51989416925 / 51989712228 / 51989920317) |
+| User approval of result | **PENDING** — corrections execution was user-directed; the outcome now awaits user review |
 | Phase 2 | **NOT STARTED** — awaits explicit user approval |
 
-Per roadmap evidence rules: IMPLEMENTED ≠ VERIFIED ≠ APPROVED. DA-01/DA-02/RB-09 are
-therefore **not closed**; they remain in the tracker as "fix implemented, verification
-pending" until the regression tests are actually executed (dev machine run, or Phase 6
-CI wiring).
+Per roadmap evidence rules: IMPLEMENTED ≠ VERIFIED ≠ APPROVED. With the corrections,
+DA-01/DA-02/RB-09 are **VERIFIED** (fix implemented + regression tests actually executed
+green in CI) but **not APPROVED** — approval is the user's. Physical-device behaviour
+remains unverified and is reported separately (Rule 7).
 
 ## SHAs
 
 - **Starting HEAD:** `1625027` ([bot] dist APK, CI run 23) — worktree clean except untracked root APK + Phase 0 docs.
 - **Code commit:** `eb53ea2` — "Phase 1: crash-safe business-data store (DA-01/DA-02, RB-09)".
 - **Bot APK commit:** `01a9325` ([bot] dist APK, run 24, from CI run 51987883467).
+- **Corrections commits:** `5b6ceba` (warnings + atomic-only + tests + CI workflow),
+  `1408201` ([bot] APK run 25), `69dbfe3` / `732d2d9` / `3ee8a51` (CI evidence plumbing).
 - **This report:** lands in the following docs commit on `arena/a1b6aacc-proglass`
   (verify with `git log --follow -- docs/PROGLASS_PHASE1_COMPLETION_REPORT.md`).
 - Branch throughout: `arena/a1b6aacc-proglass` (origin `JUBERSALEEM/Proglass`). No history rewrites, no force-push.
@@ -76,12 +78,15 @@ replacement, so at every instant at least one complete copy exists.
   legacy-file loads unchanged + legacy tmp cleanup; interrupted-write tmp ignored/cleaned;
   failed save preserves last-known-good; 50-way concurrent saves (no torn content,
   newest-state-wins).
-- **Executed: NONE.** This sandbox has no JDK/Android SDK (`java`/`javac`/`kotlinc`
-  absent, `ANDROID_HOME` unset — re-verified before editing), and the CI workflow runs
-  `assembleDebug` only. The 11 pre-existing tests were likewise never executed (Phase 0
-  baseline: statically traced, 10 likely-pass / 1 likely-pass). **Nothing in this report
-  claims a test pass.** First execution: `./gradlew testDebugUnitTest` on a dev machine,
-  or after Phase 6 wires tests into CI.
+- **Executed (post-review corrections): ALL 25, ALL PASS.** The sandbox still has no
+  JDK, so execution moved to a dedicated CI workflow (`.github/workflows/unit-tests.yml`,
+  `testDebugUnitTest` on JDK 17 + SDK 35). Actual JUnit results, run 51990130958
+  (annotation + uploaded reports): `CalcTest` 5/5, `OptEngineTest` 6/6,
+  `StoreFileTest` 14/14 (12 original + 2 replacement-failure tests) —
+  **tests=25 failures=0 errors=0 skipped=0**. The same suite was green on three earlier
+  CI runs. (One transparency note: the first totals-annotation run printed `tests=0` due
+  to a bug in my awk extractor — quoted values converted to 0; the underlying JUnit XML
+  always showed the true 25/0/0/0, and the extractor is fixed and locally verified.)
 
 ## Build verification
 
@@ -96,9 +101,11 @@ replacement, so at every instant at least one complete copy exists.
 
 ## Unresolved risks / deliberate non-changes
 
-1. **Regression tests unexecuted and not compile-verified** (see above) — the top residual risk.
-2. `loadWarning` is not yet surfaced in UI (diagnostic-only; a later phase owns UX). Users
-   currently recover silently-but-safely.
+1. ~~Regression tests unexecuted~~ — **resolved by the corrections**: 25/25 executed green
+   in CI (see Tests). Residual: no physical-device verification of fsync/rename/dialog
+   behaviour (emulator/CI-JVM evidence only).
+2. ~~`loadWarning` not surfaced~~ — **resolved by the corrections**: root dialogs now show
+   recovery vs fresh-start distinctly, once until acknowledged (see corrections section).
 3. Backup restore during load is best-effort: if the restore write fails, data still loads
    from backup in memory and the backup file stays intact (self-heals on next save).
 4. Directory fsync is best-effort (some filesystems ignore it) — file-content fsync + backup
@@ -109,9 +116,46 @@ replacement, so at every instant at least one complete copy exists.
 6. Quarantined `.corrupt-*.json` files accumulate in `filesDir` by design (evidence
    preservation); a future phase may add user-facing recovery/export of them.
 
+## Verification corrections (post-review, 2026-12-26)
+
+Independent review raised two items; both fixed in commit `5b6ceba`, then verified by
+actually executing the suite in CI (commits `69dbfe3`, `732d2d9`, `3ee8a51` are CI-harness
+evidence plumbing only).
+
+**A. User-visible recovery notification.** `AppStore.loadWarning` is now snapshot state
+with `loadWarningRecovered` + `loadWarningAcknowledged`; `MainActivity` root shows one
+`AlertDialog` — *"Your data was recovered"* (backup path) or *"Saved data could not be
+loaded"* (both-corrupt fresh start) — with plain-language text, no stack traces, until
+the user taps "I understand". State-backed, so recompositions never re-show it.
+Quarantined files remain preserved on disk.
+
+**B. Atomic replacement only.** `StoreFile.writeAtomically` no longer falls back to a
+direct copy: replacement is `Files.move(ATOMIC_MOVE, REPLACE_EXISTING)` (API 26 =
+minSdk, same directory ⇒ single atomic rename). If the filesystem cannot honour it, the
+save **fails** (tmp removed, exception → `saveError`), live file and last-known-good
+backup untouched. `AppStore.persist()` records failures in user-readable `saveError`
+(no crash, no stack trace); the Inquiry/Proforma/LPO editors and About preferences gate
+their "saved" popups on `saveError == null`, so a failed save is never shown as success.
+(The remaining `renameTo`/`copyTo` in `StoreFile` is inside `quarantine()` only — moving
+a corrupt file to a fresh unique name for evidence preservation, never overwriting good
+data.) New tests: `liveReplacementFailurePreservesLastValidCopyAndFails`,
+`unsupportedAtomicMoveFailsSafelyWithoutTouchingLiveFile` (via the internal `atomicMove`
+seam).
+
+**C. Test execution.** New `.github/workflows/unit-tests.yml` runs
+`testDebugUnitTest` (JDK 17, SDK 35) and uploads JUnit reports; totals are emitted as a
+check-run annotation. Actual results (run 51990130958): **tests=25, failures=0, errors=0,
+skipped=0** — CalcTest 5, OptEngineTest 6, StoreFileTest 14. Green runs: 51989416925,
+51989712228, 51989920317, 51990130958. Build APK run 51989712212: build step SUCCESS;
+its bot *publish* step failed because a concurrent push raced the bot's push (the
+corrections APK itself had already published as `1408201`) — infrastructure race, not a
+code failure; subsequent pushes avoided the publish window.
+
+Updated APK: root `ProGlass-debug.apk` from `dist/` (`1408201`), 17,253,941 bytes,
+md5 `0df5c9f20eb2ea8fa89c4ad744eecf4b` (untracked, as before).
+
 ## Approval status
 
-- Execution of Phase 1: **APPROVED by user** (instruction to implement DA-01/DA-02 only,
-  then STOP).
-- Phase 1 result: **awaiting user approval**. Status until then: IMPLEMENTED, not VERIFIED.
+- Phase 1 execution + these corrections: **user-directed/approved**.
+- Phase 1 result: **VERIFIED** (tests executed green in CI), **approval PENDING** user review.
 - **Phases 2–8 remain NOT STARTED and pending.** No Phase 2 work has begun.

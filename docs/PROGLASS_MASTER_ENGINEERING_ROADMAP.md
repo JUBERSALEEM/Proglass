@@ -59,7 +59,7 @@ changes or a developer machine. A test that exists but was not run is recorded a
 
 | Phase | Name | Audit findings | Status | Commits | Tests required | Tests actually executed | Build verification | Remaining risks | User approval |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 | Business Data Protection | DA-01, DA-02, RB-09 | **IMPLEMENTED** (not VERIFIED, not APPROVED) | `eb53ea2` (code), `01a9325` (bot APK), docs commit follows report | Corrupt-file, backup-recovery, concurrent-save, failed-write, tmp-cleanup, legacy-compat, last-known-good preservation | **None executed** — 12 tests written in `StoreFileTest`, NOT EXECUTED and not compile-verified (no JDK; CI runs `assembleDebug` only). See `docs/PROGLASS_PHASE1_COMPLETION_REPORT.md` | CI run **51987883467 SUCCESS** (`assembleDebug` on `eb53ea2`); dist APK bot commit `01a9325` | Tests unexecuted until dev machine / Phase 6 CI; `loadWarning` not yet in UI (by design); backup-restore is best-effort | Execution **APPROVED** by user; result approval **PENDING** |
+| 1 | Business Data Protection | DA-01, DA-02, RB-09 | **VERIFIED** (not APPROVED) | `eb53ea2`, `5b6ceba` (corrections), bot APKs `01a9325`/`1408201`, CI plumbing `69dbfe3`/`732d2d9`/`3ee8a51` | Corrupt-file, backup-recovery, concurrent-save, failed-write, tmp-cleanup, legacy-compat, last-known-good preservation, replacement-failure | **25 executed, 25 passed** (CalcTest 5, OptEngineTest 6, StoreFileTest 14) — CI `testDebugUnitTest` run **51990130958**: tests=25 failures=0 errors=0 skipped=0 (also green 51989416925/51989712228/51989920317) | CI `assembleDebug` SUCCESS (51987883467, 51989416824; 51989712212 build-step ✓, bot publish raced a concurrent push) | No physical-device verification yet; backup-restore best-effort | Execution + corrections **user-directed**; result approval **PENDING** |
 | 2 | Calculation and Input Safety | DA-03, DA-04, DA-14, DA-15, DA-17, DA-28, DA-31 | NOT STARTED | — | Qty-0 round-trip/import, percent bounds, numbering, stocks-empty, decimal-cap/finite, validation boundaries | — | — | — | Not approved |
 | 3 | Import/Export Security and Reliability | DA-05, DA-16, DA-18, DA-21, DA-22, RB-03, RB-04, RB-08 | NOT STARTED | — | ZIP-bomb caps, formula cells, CSV injection, PDF pagination, save-result honesty, cache pruning | — | — | — | Not approved |
 | 4 | Optimizer and Cut-List Correctness | DA-06, DA-08, DA-09, DA-23, RB-01, RB-02 | NOT STARTED | — | Expanded-piece ceiling, stage=depth, remnant cuts, colour grouping/substitution, conservation/stress | — | — | — | Not approved |
@@ -74,8 +74,8 @@ Status per finding: `OPEN` until its phase is VERIFIED. Phase 1 may also close R
 
 | ID | Sev | Phase | Finding (short) | Status |
 |---|---|---|---|---|
-| DA-01 | CRITICAL | 1 | Corrupt store → silent total wipe, no backup/quarantine/warning | IMPLEMENTED (`eb53ea2`: backup recovery + quarantine) — **not VERIFIED** (tests unexecuted), not APPROVED |
-| DA-02 | HIGH | 1 | Concurrent persists race on shared tmp (torn file / lost update) | IMPLEMENTED (`eb53ea2`: mutex-serialised saves, payload built in-lock) — **not VERIFIED** (tests unexecuted), not APPROVED |
+| DA-01 | CRITICAL | 1 | Corrupt store → silent total wipe, no backup/quarantine/warning | **VERIFIED** (`eb53ea2` backup recovery + quarantine; `5b6ceba` user-visible dialogs) — CI tests executed green; not APPROVED (user review pending); device-unverified |
+| DA-02 | HIGH | 1 | Concurrent persists race on shared tmp (torn file / lost update) | **VERIFIED** (`eb53ea2` mutex-serialised saves, payload built in-lock; `5b6ceba` atomic-only replacement + saveError gating) — CI tests executed green; not APPROVED |
 | DA-03 | HIGH | 2 | Qty 0 resurrected to 1 on reload (Store.kt:627) and import (Files.kt:381) | OPEN |
 | DA-04 | HIGH | 2 | Discount/tax % unbounded → negative totals (Calc.kt:209-218) | OPEN |
 | DA-05 | HIGH | 3 | XLSX import unbounded ZIP decompression → OOM (Files.kt:201-213) | OPEN |
@@ -114,7 +114,7 @@ Status per finding: `OPEN` until its phase is VERIFIED. Phase 1 may also close R
 | RB-06 | RISK | 5 | Index-keyed table rows after deletion (Common.kt:1019) | OPEN |
 | RB-07 | RISK | 5 | Clay shadow overdraw in lists | OPEN |
 | RB-08 | RISK | 3 | cacheDir/exports never pruned | OPEN |
-| RB-09 | RISK | 1 | No fsync before rename → power-loss empty file | IMPLEMENTED (`eb53ea2`: file+dir fsync, backup rotation) — **not VERIFIED** (tests/device unexecuted), not APPROVED |
+| RB-09 | RISK | 1 | No fsync before rename → power-loss empty file | **VERIFIED** at JVM/CI level (`eb53ea2` file+dir fsync, backup rotation; `5b6ceba` ATOMIC_MOVE) — CI tests executed green; physical power-loss behaviour device-unverified; not APPROVED |
 | RB-10 | RISK | 6 | Android 16 behaviour deltas to verify at API-36 bump | OPEN |
 
 Counts: 32 DA (1 CRITICAL, 7 HIGH, 14 MEDIUM, 7 LOW… DA-26 counted MEDIUM in audit;
@@ -228,8 +228,12 @@ recorded evidence or explicitly accepted as a limitation by the user.
     and is explicitly carried as a Phase 6 CI deliverable; Phase 1 proceeds with
     compile verification via CI + honestly-unexecuted regression tests.
   - Environment limitation stands for all phases until Phase 6 CI executes tests
-  or a JDK-equipped machine is used. Physical-device verification: none yet,
-  reported separately whenever it exists (Rule 7).
+or a JDK-equipped machine is used. Physical-device verification: none yet,
+reported separately whenever it exists (Rule 7).
+**Update (2026-12-26, Phase 1 corrections):** unit tests now execute in CI via
+`.github/workflows/unit-tests.yml` (`testDebugUnitTest`, totals emitted as a check-run
+annotation; reports uploaded as artifacts). The sandbox itself remains JDK-less; CI is
+the execution venue. First full-suite execution: 25/25 passed (run 51990130958).
 - **2026-12-26 — Phase 1 IMPLEMENTED (not VERIFIED, not APPROVED).** Starting HEAD
   `1625027` → code commit `eb53ea2` → bot APK commit `01a9325`; report:
   `docs/PROGLASS_PHASE1_COMPLETION_REPORT.md`. New `StoreFile` engine (mutex-serialised
@@ -240,6 +244,18 @@ recorded evidence or explicitly accepted as a limitation by the user.
   not compile-verified** (no JDK; workflow runs no tests). DA-01/DA-02/RB-09 stay OPEN in
   the tracker as "implemented, verification pending". User approval of the Phase 1
   result: PENDING. **Phase 2 NOT STARTED — awaits explicit approval.**
+- **2026-12-26 — Phase 1 verification corrections applied; Phase 1 VERIFIED.**
+  Post-review items fixed in `5b6ceba`: (A) root recovery dialogs (recovered vs
+  fresh-start, shown once until acknowledged, `loadWarning` snapshot state) + saveError
+  dialog with editor success popups gated on persist outcome; (B) atomic-only
+  replacement via `Files.move(ATOMIC_MOVE)` (API 26 = minSdk), no copy fallback,
+  fail-safe with backup preserved, +2 replacement-failure tests; (C) new
+  `unit-tests.yml` CI workflow executing the suite. **Actual results: tests=25,
+  failures=0, errors=0, skipped=0** (CI run 51990130958; green also on 51989416925,
+  51989712228, 51989920317). One APK run's bot-publish step failed on a concurrent-push
+  race (build step succeeded; corrections APK `1408201` published by the prior run).
+  DA-01/DA-02/RB-09 → VERIFIED (device behaviour still unverified, Rule 7). User
+  approval of Phase 1 result: PENDING. **Phase 2 NOT STARTED — awaits explicit approval.**
 
 ## Session log
 
@@ -248,3 +264,6 @@ recorded evidence or explicitly accepted as a limitation by the user.
 - 2026-12-26 · Phase 1 implemented (`eb53ea2`), CI 51987883467 green, tests written but
   NOT EXECUTED; completion report filed; **STOP** — Phase 2 not begun, awaiting user
   approval of Phase 1 result and explicit approval to proceed.
+- 2026-12-26 · Phase 1 corrections after independent review (`5b6ceba`): warnings
+  surfaced, atomic-only replacement, CI test execution (**25/25 passed**, run
+  51990130958) → Phase 1 **VERIFIED** (approval pending); **STOP** — Phase 2 not begun.
