@@ -1,1 +1,95 @@
-# Proglass
+# ProGlass — Android App
+
+**Glass industry companion app: customer inquiries, proforma invoices (Steps 4–6), and a ported 2D cutting-optimization engine — native Kotlin / Jetpack Compose, fully offline, free stack only, ready to publish on Google Play.**
+
+Package: `com.jubersaleem.proglass` · Min Android 8.0 (API 26) · Target Android 15 (API 35) · No permissions, no internet, no ads, no tracking.
+
+![ProGlass icon](assets/icon-512.png)
+
+## Features
+
+### 🏭 Inquiry
+- Customer / project / salesman / prepared-by / priority / status lifecycle (Received → Prepared → Sent → Confirmed / Hold / Cancelled)
+- Glass-size lines (GlassRef, W1, H1, W2, H2, Qty) — **no pricing, by design**
+- SQM & Total SQM auto-calculated with the 0.5 m² billable floor
+- **Excel/CSV export columns exactly:** `GlassRef, W1, H1, W2, H2, Qty, SQM, Total SQM`
+- **Excel/CSV import reads only** `GlassRef, W1, H1, W2, H2, Qty` — SQM columns in the file are ignored and recalculated, exactly like manual rows
+- PDF export, duplicate, delete, and one-tap **Convert to Proforma Invoice**
+
+### 🧾 Proforma Invoice (from reference Steps 4, 5, 6)
+- **Step 4 — Pricing estimator:** SGU / DGU / LAM / DGU+LAM sections with pane prices, spacer/PVB/interlayer, cutting & tempering, yield factor (with safe fallback + warning), margin %, manual base-rate override, surcharge % and perimeter factor. Formulas ported 1:1 from the desktop reference (see [docs/FORMULAS_AND_FORMATS.md](docs/FORMULAS_AND_FORMATS.md))
+- **Step 5 — Dimension grid:** spec groups synced 1:1 with Step 4 sections; GlassRef/W1/H1/W2/H2/Qty with live SQM, Total SQM, LM and Value; rates auto-fill from Step 4 (surcharge ≥ 4 SQM), per-row manual override; size import per group
+- **Step 6 — Other charges:** all 17 reference predefined templates (Argon, Silicon bed, Overlap, Polish, Holes, Sandblasting, Delivery, U-Insert…) driven live by Step 5 metrics (SQM/LM/pieces), quantity overrides, **wastage %**, custom charges, Advanced auto-suggest
+- Discount + tax, status workflow (Draft → Sent → Approved/Rejected/Expired/Cancelled), linked-inquiry tracking
+- **Export Excel (.xlsx, 3 sheets) / CSV / PDF**, share or save via the system picker
+
+### ✂️ Cutting Optimization (complete engine port)
+Ported from the desktop `GuillotinePacker` family — see [docs/OPTIMIZATION_ENGINE.md](docs/OPTIMIZATION_ENGINE.md):
+- House margin profiles by thickness (≤6mm: 15mm · 7–8mm: 30mm · ≥9mm: 50/50/0/50), kerf 3–4mm, min breakout
+- Guillotine free-rectangle packing with rotation, best-fit placement, 3 split rules
+- Multi-strategy search (5 orderings × 3 splits) scored by PlatePattern goals: Yield, FillFirstPlate, FewestCuts, MinimiseStockChanges, RemnantFirst, BalancedSpread
+- Stock quotas per sheet size, remnant reuse repair pass, recorded cut steps (axis/position/span/stage), sheet utilisation, waste accounting
+- Pieces can be typed manually or pulled from any Inquiry/Proforma; visual sheet preview; export placements + cut list (Excel/CSV/PDF)
+
+### ℹ️ About, Terms & Privacy (Play-ready legal)
+- Stylish **animated launch splash** (converging glass panes) + Android 12 system splash, custom adaptive launcher icon + density PNGs
+- **About page** with version, defaults (currency/tax), and open-source licences
+- First-run **Terms & Conditions acceptance gate**; in-app Terms, Privacy Policy and licence screens (mirrored in `docs/` for the store URL)
+
+## Tech stack (100% free)
+
+| Layer | Choice |
+|---|---|
+| Language / UI | Kotlin 2.0.21 · Jetpack Compose (Material 3) · single activity |
+| Build | AGP 8.7.3 · Gradle 8.9 (wrapper included) · JDK 17 |
+| Storage | On-device JSON store in the app sandbox (atomic writes) — no backend, no account |
+| Excel | Hand-written OOXML (.xlsx) writer + platform XML parser reader — **no Apache POI** |
+| CSV | In-app RFC-4180-style parser/writer |
+| PDF | `android.graphics.pdf.PdfDocument` (platform) |
+| Files | Storage Access Framework + FileProvider sharing — **zero permissions** |
+| Tests | JUnit unit tests for pricing/SQM formulas and optimizer invariants |
+
+No paid services are used anywhere; there is nothing to subscribe to in order to run or publish the app.
+
+## Build & run
+
+1. Open this folder in **Android Studio** (Ladybug or newer) — it installs SDK 35 automatically, or:
+2. From a terminal with JDK 17 + Android SDK 35 installed:
+   ```bash
+   ./gradlew testDebugUnitTest   # unit tests (formulas + optimizer)
+   ./gradlew assembleDebug       # debug APK
+   ./gradlew bundleRelease       # release App Bundle for Play (sign first — see docs/PLAY_STORE.md)
+   ```
+3. Run on a device/emulator (API 26+).
+
+Unit tests cover: 0.5 SQM floor, SGU/DGU rate formulas (incl. the reference worked example 119.39), ≥4 SQM surcharge, wastage %, house margin buckets, packer conservation/no-overlap/rotation.
+
+## Project layout
+
+```
+app/src/main/java/com/jubersaleem/proglass/
+  MainActivity.kt        entry, navigation back-stack, splash + terms gate
+  model/Models.kt        Inquiry, Proforma (Step 4 sections, Step 5 lines, Step 6 charges), stocks
+  core/Calc.kt           SQM/money rules, Step 4 pricing, Step 5/6 math (ported)
+  core/Store.kt          on-device JSON store, numbering, inquiry→proforma conversion
+  core/Files.kt          Excel/CSV/PDF engine + import/export row builders
+  optimize/Optimizer.kt  guillotine engine port (margins, packer, governor, remnants, cuts)
+  ui/                    Theme, Splash, Home, Inquiry, Proforma wizard, Optimization, About/Legal
+docs/                    PLAY_STORE.md · PRIVACY_POLICY.md · TERMS.md · FORMULAS_AND_FORMATS.md · OPTIMIZATION_ENGINE.md
+assets/icon-512.png      Play Store 512×512 icon
+```
+
+## Publishing
+
+Follow **[docs/PLAY_STORE.md](docs/PLAY_STORE.md)** — signing, the privacy-policy URL (host `docs/PRIVACY_POLICY.md` via GitHub Pages or your site), Data Safety answers (“No data collected”), content-rating guidance and the pre-submission smoke test are all spelled out. The app requests **no permissions and has no INTERNET permission**, which keeps the review surface minimal.
+
+## Reference
+
+Business logic for the proforma flow was ported from the desktop reference
+([ProGlassAutomationADV](https://github.com/ZuberSaleem/ProGlassAutomationADV/tree/arena/f61d80ff-proglassautomationadv)),
+**Steps 4, 5 and 6 only** — pricing estimator formulas, the Step 5 grid
+(SQM/LM/value rules incl. the ≥4 SQM surcharge), and Step 6 charge templates &
+metrics — plus the inquiry lifecycle/validation rules and the guillotine
+optimization engine (margin profiles, PlatePattern scoring, cut steps, remnant reuse).
+
+> ⚠️ Estimates disclaimer: rates, quantities and cut plans are calculated from your inputs. Always verify against supplier sheets and local tax rules before quoting, billing or cutting production glass.

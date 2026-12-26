@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Brand: deep glass navy + teal. Used by the window splash (API 31+). -->
+    <color name="proglass_navy">#0B2239</color>
+    <color name="proglass_teal">#19B8A6</color>
+    <color name="proglass_splash_bg">#0B2239</color>
+</resources>

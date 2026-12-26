@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pre-Android-12 auto-backup: keep the on-device database (JSON store),
+     exclude caches and the transient exports folder. -->
+<full-backup-content>
+    <exclude domain="cache" path="." />
+    <exclude domain="file" path="exports" />
+</full-backup-content>

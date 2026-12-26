@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Exported documents live in cacheDir/exports and are shared
+         read-only through FileProvider. Nothing outside the app
+         sandbox is ever exposed. -->
+    <cache-path name="exports" path="exports/" />
+</paths>

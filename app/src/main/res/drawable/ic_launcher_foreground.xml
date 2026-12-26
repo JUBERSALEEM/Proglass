@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ProGlass adaptive-icon foreground (108x108 safe surface, artwork in the
+  central 66x66 safe zone). Three overlapping glass panes as diamonds:
+  deep navy pane, teal pane, and a light glass pane with a shine slash.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- back pane (navy glass) -->
+    <path
+        android:fillColor="#155E7A"
+        android:pathData="M38,18 L66,46 L38,74 L10,46 Z" />
+
+    <!-- front-right pane (teal glass) -->
+    <path
+        android:fillAlpha="0.92"
+        android:fillColor="#19B8A6"
+        android:pathData="M66,32 L96,62 L66,92 L36,62 Z" />
+
+    <!-- front pane (light glass) -->
+    <path
+        android:fillAlpha="0.95"
+        android:fillColor="#BFEFF7"
+        android:pathData="M50,22 L78,50 L50,78 L22,50 Z" />
+
+    <!-- shine slash -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M44,30 L54,30 L44,52 L38,52 Z" />
+    <path
+        android:fillAlpha="0.85"
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,30 L58,30 L51,45 L47,45 Z" />
+</vector>

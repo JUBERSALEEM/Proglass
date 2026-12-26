@@ -1,0 +1,379 @@
+package com.jubersaleem.proglass.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.jubersaleem.proglass.core.AppStore
+import com.jubersaleem.proglass.core.CsvIo
+import com.jubersaleem.proglass.core.LineImport
+import com.jubersaleem.proglass.core.PiCalc
+import com.jubersaleem.proglass.core.SqmCalc
+import com.jubersaleem.proglass.core.XlsxIo
+import com.jubersaleem.proglass.core.inquiryExportRows
+import com.jubersaleem.proglass.core.inquiryPdfBytes
+import com.jubersaleem.proglass.core.todayStr
+import com.jubersaleem.proglass.model.GlassLine
+import com.jubersaleem.proglass.model.Inquiry
+import com.jubersaleem.proglass.model.InquiryStatuses
+import com.jubersaleem.proglass.model.ValidationLimits
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun InquiryListScreen(
+    store: AppStore,
+    onBack: () -> Unit,
+    onOpen: (String) -> Unit,
+    onNew: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var query by remember { mutableStateOf("") }
+    var statusFilter by remember { mutableStateOf("All") }
+    val filtered = store.inquiries.filter { inq ->
+        (statusFilter == "All" || inq.status == statusFilter) &&
+            (query.isBlank() ||
+                inq.customerName.contains(query, true) || inq.projectName.contains(query, true) ||
+                inq.number.contains(query, true) || inq.salesmanName.contains(query, true))
+    }.sortedByDescending { it.updatedAt }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Inquiries") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(onClick = onNew) { Icon(Icons.Filled.Add, "New inquiry") }
+        },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 14.dp)) {
+            OutlinedTextField(
+                value = query, onValueChange = { query = it },
+                label = { Text("Search customer, project, number…") },
+                leadingIcon = { Icon(Icons.Filled.Search, null) },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+            )
+            Spacer(Modifier.height(8.dp))
+            ChipSelectRow(listOf("All") + InquiryStatuses.ALL, statusFilter) { statusFilter = it }
+            Spacer(Modifier.height(10.dp))
+            if (filtered.isEmpty()) {
+                Text(
+                    if (store.inquiries.isEmpty()) "No inquiries yet. Tap + to create your first inquiry."
+                    else "No inquiries match your search/filter.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 24.dp),
+                )
+            }
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
+                items(filtered, key = { it.id }) { inq ->
+                    val (s1, _, pieces) = PiCalc.inquirySqm(inq.lines)
+                    GlassCard(Modifier.clickable { onOpen(inq.id) }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(inq.number, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                Text(inq.customerName.ifBlank { "—" }, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    inq.projectName.ifBlank { "Project not set" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            StatusChip(inq.status)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "${inq.lines.count { it.isValid }} lines · $pieces pcs · ${SqmCalc.fmt3(s1)} SQM · ${inq.receivedAt}",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (inq.convertedPiNumber.isNotBlank()) {
+                            Text("Converted → ${inq.convertedPiNumber}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = { onOpen(inq.id) }) { Text("Open") }
+                            TextButton(onClick = { scope.launch { store.duplicateInquiry(inq) } }) { Text("Duplicate") }
+                            TextButton(onClick = { scope.launch { store.deleteInquiry(inq.id) } }) {
+                                Text("Delete", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+                item { Spacer(Modifier.height(70.dp)) }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun InquiryEditorScreen(
+    store: AppStore,
+    inquiryId: String?,
+    onBack: () -> Unit,
+    onConvertedToPi: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val original = remember(inquiryId) { store.inquiries.firstOrNull { it.id == inquiryId } }
+    var savedId by remember(inquiryId) { mutableStateOf(original?.id) }
+    var number by remember(inquiryId) { mutableStateOf(original?.number ?: store.nextInquiryNumber()) }
+    var reference by remember { mutableStateOf(original?.reference ?: "Customer Inquiry") }
+    var customer by remember { mutableStateOf(original?.customerName.orEmpty()) }
+    var location by remember { mutableStateOf(original?.customerLocation.orEmpty()) }
+    var project by remember { mutableStateOf(original?.projectName.orEmpty()) }
+    var description by remember { mutableStateOf(original?.projectDescription.orEmpty()) }
+    var salesman by remember { mutableStateOf(original?.salesmanName.orEmpty()) }
+    var preparedBy by remember { mutableStateOf(original?.preparedBy.orEmpty()) }
+    var status by remember { mutableStateOf(original?.status ?: "Received") }
+    var priority by remember { mutableStateOf(original?.priority ?: "Normal") }
+    var receivedAt by remember { mutableStateOf(original?.receivedAt ?: todayStr()) }
+    var notes by remember { mutableStateOf(original?.notes.orEmpty()) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    val lines = remember(inquiryId) {
+        mutableStateListOf<GlassLine>().apply {
+            val src = original?.lines.orEmpty()
+            if (src.isEmpty()) add(GlassLine()) else addAll(src)
+        }
+    }
+
+    fun snapshot(id: String = savedId ?: ""): Inquiry = Inquiry(
+        id = id, number = number, reference = reference,
+        customerName = customer, customerLocation = location,
+        projectName = project, projectDescription = description,
+        salesmanName = salesman, preparedBy = preparedBy,
+        status = InquiryStatuses.normalize(status), priority = priority,
+        notes = notes, receivedAt = receivedAt.ifBlank { todayStr() },
+        convertedPiNumber = original?.convertedPiNumber.orEmpty(),
+        lines = lines.toList(),
+    )
+
+    fun doSave(onSaved: ((Inquiry) -> Unit)? = null) {
+        val draft = snapshot()
+        val errors = ValidationLimits.validateInquiry(draft)
+        if (errors.isNotEmpty()) {
+            message = errors.joinToString("\n")
+            return
+        }
+        scope.launch {
+            val saved = store.saveInquiry(draft)
+            savedId = saved.id
+            number = saved.number
+            message = "Saved ${saved.number}"
+            onSaved?.invoke(saved)
+        }
+    }
+
+    val (totalS1, totalS2, totalPieces) = PiCalc.inquirySqm(lines.toList())
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(if (original == null) "New Inquiry" else "Inquiry $number") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                actions = {
+                    if (savedId != null) {
+                        IconButton(onClick = { showDeleteConfirm = true }) {
+                            Icon(Icons.Filled.Delete, "Delete inquiry", tint = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+            )
+        }
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            GlassCard {
+                SectionTitle("Inquiry details")
+                Spacer(Modifier.height(8.dp))
+                ProField("Inquiry No.", number, { number = it })
+                Spacer(Modifier.height(8.dp))
+                ProField("Reference", reference, { reference = it })
+                Spacer(Modifier.height(8.dp))
+                ProField("Customer *", customer, { customer = it })
+                Spacer(Modifier.height(8.dp))
+                ProField("Customer location", location, { location = it })
+                Spacer(Modifier.height(8.dp))
+                ProField("Project *", project, { project = it })
+                Spacer(Modifier.height(8.dp))
+                ProField("Project description", description, { description = it }, singleLine = false, minLines = 2)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ProField("Salesman", salesman, { salesman = it }, Modifier.weight(1f))
+                    ProField("Prepared by", preparedBy, { preparedBy = it }, Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ProField("Received (yyyy-MM-dd)", receivedAt, { receivedAt = it }, Modifier.weight(1f))
+                    ProField("Priority", priority, { priority = it }, Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("Status", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                ChipSelectRow(InquiryStatuses.ALL, status) { status = it }
+                Spacer(Modifier.height(8.dp))
+                ProField("Notes", notes, { notes = it }, singleLine = false, minLines = 2)
+                if (original?.convertedPiNumber?.isNotBlank() == true) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("Converted to proforma ${original.convertedPiNumber}", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+
+            GlassCard {
+                SectionTitle("Glass sizes — scope of supply")
+                Text(
+                    "Prices are not captured on inquiries. SQM and Total SQM are calculated automatically (0.5 m² minimum per panel, pane 1).",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ImportButton(
+                        label = "Import Excel/CSV sizes",
+                        onRows = { rows, kind ->
+                            val res = LineImport.fromRows(rows)
+                            if (res.lines.isEmpty()) {
+                                message = "No valid glass-size rows found in that $kind file (need GlassRef, W1, H1, W2, H2, Qty)."
+                            } else {
+                                val existing = lines.filter { !it.isEmpty }
+                                lines.clear()
+                                lines.addAll(existing + res.lines)
+                                message = "Imported ${res.imported} rows from $kind file" +
+                                    (if (res.skipped > 0) " (${res.skipped} invalid rows skipped)" else "") +
+                                    ". SQM calculated automatically."
+                            }
+                        },
+                        onMessage = { message = it },
+                    )
+                    OutlinedButton(onClick = {
+                        // Aligns the editor with the downloadable template columns.
+                        message = "Import columns: GlassRef, W1, H1, W2, H2, Qty. SQM/Total SQM columns in the file are ignored and recalculated."
+                    }) { Text("Import format") }
+                }
+            }
+
+            lines.toList().forEachIndexed { index, line ->
+                LineItemEditor(
+                    line = line,
+                    onChange = { updated -> lines[index] = updated },
+                    onDelete = { lines.removeAt(index) },
+                )
+            }
+            AddLineButton("Add glass line") { lines.add(GlassLine(sort = lines.size)) }
+
+            GlassCard {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Total pieces", fontWeight = FontWeight.SemiBold)
+                    Text(totalPieces.toString(), fontWeight = FontWeight.Bold)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Total SQM (pane 1, billed)")
+                    Text(SqmCalc.fmt3(totalS1), fontWeight = FontWeight.Bold)
+                }
+                if (totalS2 > 0) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Total SQM (pane 2, billed)")
+                        Text(SqmCalc.fmt3(totalS2))
+                    }
+                }
+            }
+
+            message?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+            }
+
+            Button(onClick = { doSave() }, modifier = Modifier.fillMaxWidth()) { Text("Save Inquiry") }
+
+            OutlinedButton(
+                onClick = {
+                    doSave { saved ->
+                        scope.launch {
+                            val pi = store.convertInquiryToProforma(saved)
+                            onConvertedToPi(pi.id)
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Convert to Proforma Invoice") }
+
+            GlassCard {
+                SectionTitle("Export inquiry")
+                Text(
+                    "Excel/CSV columns: GlassRef, W1, H1, W2, H2, Qty, SQM, Total SQM. PDF includes inquiry details and sizes (no prices).",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                val snap = snapshot()
+                val rows = inquiryExportRows(snap)
+                ExportBar(
+                    baseName = number.ifBlank { "Inquiry" },
+                    xlsx = { XlsxIo.write(listOf(XlsxIo.Sheet("Inquiry", rows))) },
+                    csv = { rows },
+                    pdf = { inquiryPdfBytes(snap) },
+                )
+                Text(
+                    "Tip: reuse the Excel export as an import template — SQM columns are ignored on import and recalculated.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    if (showDeleteConfirm) {
+        ConfirmDialog(
+            title = "Delete inquiry?",
+            message = "This permanently deletes inquiry $number and its glass lines from this device.",
+            onDismiss = { showDeleteConfirm = false },
+            onConfirm = {
+                showDeleteConfirm = false
+                scope.launch {
+                    savedId?.let { store.deleteInquiry(it) }
+                    onBack()
+                }
+            },
+        )
+    }
+}

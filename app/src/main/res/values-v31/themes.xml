@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ system splash: navy background + brand mark while the
+         Compose launch animation takes over. No splash-screen library
+         dependency is needed. -->
+    <style name="Theme.ProGlass" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/proglass_navy</item>
+        <item name="android:statusBarColor">@color/proglass_navy</item>
+        <item name="android:navigationBarColor">@color/proglass_navy</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowSplashScreenBackground">@color/proglass_splash_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
+        <item name="android:windowSplashScreenAnimationDuration">800</item>
+    </style>
+</resources>

@@ -1,0 +1,139 @@
+package com.jubersaleem.proglass
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.jubersaleem.proglass.core.AppStore
+import com.jubersaleem.proglass.ui.AboutScreen
+import com.jubersaleem.proglass.ui.HomeScreen
+import com.jubersaleem.proglass.ui.InquiryEditorScreen
+import com.jubersaleem.proglass.ui.InquiryListScreen
+import com.jubersaleem.proglass.ui.LicensesScreen
+import com.jubersaleem.proglass.ui.OptimizationScreen
+import com.jubersaleem.proglass.ui.PrivacyScreen
+import com.jubersaleem.proglass.ui.ProformaEditorScreen
+import com.jubersaleem.proglass.ui.ProformaListScreen
+import com.jubersaleem.proglass.ui.ProGlassTheme
+import com.jubersaleem.proglass.ui.SplashScreen
+import com.jubersaleem.proglass.ui.TermsConsentDialog
+import com.jubersaleem.proglass.ui.TermsScreen
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+
+/** App navigation destinations (single-activity, back-stack held in memory). */
+sealed interface Screen {
+    data object Home : Screen
+    data object InquiryList : Screen
+    data class InquiryEditor(val id: String?) : Screen
+    data object ProformaList : Screen
+    data class ProformaEditor(val id: String?) : Screen
+    data object Optimize : Screen
+    data object About : Screen
+    data object Terms : Screen
+    data object Privacy : Screen
+    data object Licenses : Screen
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            ProGlassTheme {
+                Surface(Modifier.fillMaxSize()) {
+                    AppRoot()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppRoot() {
+    val context = LocalContext.current
+    val store = remember { AppStore(context.applicationContext) }
+    val scope = rememberCoroutineScope()
+    var splashDone by remember { mutableStateOf(false) }
+
+    val stack = remember { mutableStateListOf<Screen>(Screen.Home) }
+    fun push(s: Screen) { stack.add(s) }
+    fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+
+    LaunchedEffect(Unit) {
+        store.load()
+    }
+
+    if (!splashDone || !store.loaded) {
+        SplashScreen(onFinished = { splashDone = true })
+        return
+    }
+
+    val current = stack.lastOrNull() ?: Screen.Home
+    BackHandler(enabled = stack.size > 1) { pop() }
+
+    Surface(Modifier.fillMaxSize()) {
+        when (val s = current) {
+            Screen.Home -> HomeScreen(
+                store = store,
+                onOpenInquiries = { push(Screen.InquiryList) },
+                onNewInquiry = { push(Screen.InquiryEditor(null)) },
+                onOpenProformas = { push(Screen.ProformaList) },
+                onNewProforma = { push(Screen.ProformaEditor(null)) },
+                onOpenOptimizer = { push(Screen.Optimize) },
+                onOpenAbout = { push(Screen.About) },
+            )
+            Screen.InquiryList -> InquiryListScreen(
+                store = store, onBack = { pop() },
+                onOpen = { push(Screen.InquiryEditor(it)) },
+                onNew = { push(Screen.InquiryEditor(null)) },
+            )
+            is Screen.InquiryEditor -> InquiryEditorScreen(
+                store = store, inquiryId = s.id, onBack = { pop() },
+                onConvertedToPi = { piId ->
+                    pop() // leave the inquiry editor behind
+                    push(Screen.ProformaEditor(piId))
+                },
+            )
+            Screen.ProformaList -> ProformaListScreen(
+                store = store, onBack = { pop() },
+                onOpen = { push(Screen.ProformaEditor(it)) },
+                onNew = { push(Screen.ProformaEditor(null)) },
+            )
+            is Screen.ProformaEditor -> ProformaEditorScreen(
+                store = store, proformaId = s.id, onBack = { pop() },
+                onOpenOptimizer = { push(Screen.Optimize) },
+            )
+            Screen.Optimize -> OptimizationScreen(store = store, onBack = { pop() })
+            Screen.About -> AboutScreen(
+                store = store, onBack = { pop() },
+                onOpenTerms = { push(Screen.Terms) },
+                onOpenPrivacy = { push(Screen.Privacy) },
+                onOpenLicenses = { push(Screen.Licenses) },
+            )
+            Screen.Terms -> TermsScreen(onBack = { pop() })
+            Screen.Privacy -> PrivacyScreen(onBack = { pop() })
+            Screen.Licenses -> LicensesScreen(onBack = { pop() })
+        }
+    }
+
+    // First-run legal gate (Play Store ready): terms must be accepted
+    // before the workspace is used. Choice is stored on-device.
+    if (!store.termsAccepted && current !is Screen.Terms && current !is Screen.Privacy) {
+        TermsConsentDialog(
+            onAccept = { scope.launch { store.setTermsAccepted(true) } },
+            onOpenTerms = { push(Screen.Terms) },
+            onOpenPrivacy = { push(Screen.Privacy) },
+        )
+    }
+}
