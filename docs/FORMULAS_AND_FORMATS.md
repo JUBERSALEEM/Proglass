@@ -2,7 +2,7 @@
 
 All formulas below are ported from the reference desktop app
 (`ProGlassAutomationADV`, proforma wizard Steps 4, 5, 6 only) and implemented
-in [`core/Calc.kt`](../app/src/main/java/com/jubersaleem/proglass/core/Calc.kt).
+in [`core/Calc.kt`](../app/src/main/java/proglass/core/Calc.kt).
 
 ## Money & SQM rules
 

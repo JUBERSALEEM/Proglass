@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.jubersaleem.proglass"
+    namespace = "com.proglass"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.jubersaleem.proglass"
+        applicationId = "com.proglass"
         // Android 8.0+ — fully offline, no runtime permissions needed.
         minSdk = 26
         // Play Store requires a recent target API (35 = Android 15).

@@ -1,4 +1,4 @@
-package com.jubersaleem.proglass.optimize
+package proglass.optimize
 
 /**
  * 2D guillotine cutting optimizer — Android port of the desktop reference

@@ -1,12 +1,12 @@
-package com.jubersaleem.proglass
+package proglass
 
-import com.jubersaleem.proglass.core.LineCalc
-import com.jubersaleem.proglass.core.PricingCalc
-import com.jubersaleem.proglass.core.SqmCalc
-import com.jubersaleem.proglass.model.ChargeState
-import com.jubersaleem.proglass.model.GlassLine
-import com.jubersaleem.proglass.model.GlassTypes
-import com.jubersaleem.proglass.model.PricingSection
+import proglass.core.LineCalc
+import proglass.core.PricingCalc
+import proglass.core.SqmCalc
+import proglass.model.ChargeState
+import proglass.model.GlassLine
+import proglass.model.GlassTypes
+import proglass.model.PricingSection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -74,12 +74,12 @@ class CalcTest {
 
     @Test
     fun wastageChargeIsPercentOfGlassValue() {
-        val metrics = com.jubersaleem.proglass.core.PiMetrics(
+        val metrics = proglass.core.PiMetrics(
             totalSqm1 = 10.0, totalSqm2 = 0.0, totalSqmBoth = 10.0,
             totalLm1 = 20.0, totalLm2 = 0.0, totalLmBoth = 20.0,
             totalPieces = 5, glassValue = 1000.0,
         )
         val wastage = ChargeState(key = "WASTAGE", enabled = true, rate = 7.5, sourceKey = "PERCENT")
-        assertEquals(75.0, com.jubersaleem.proglass.core.PiCalc.chargeAmount(wastage, metrics), 1e-9)
+        assertEquals(75.0, proglass.core.PiCalc.chargeAmount(wastage, metrics), 1e-9)
     }
 }

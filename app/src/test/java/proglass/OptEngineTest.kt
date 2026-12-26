@@ -1,10 +1,10 @@
-package com.jubersaleem.proglass
+package proglass
 
-import com.jubersaleem.proglass.optimize.MarginProfile
-import com.jubersaleem.proglass.optimize.OptSettings
-import com.jubersaleem.proglass.optimize.Optimizer
-import com.jubersaleem.proglass.optimize.PieceSpec
-import com.jubersaleem.proglass.optimize.StockSpec
+import proglass.optimize.MarginProfile
+import proglass.optimize.OptSettings
+import proglass.optimize.Optimizer
+import proglass.optimize.PieceSpec
+import proglass.optimize.StockSpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

@@ -1,4 +1,4 @@
-package com.jubersaleem.proglass.ui
+package proglass.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -45,23 +45,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.jubersaleem.proglass.core.AppStore
-import com.jubersaleem.proglass.core.Money
-import com.jubersaleem.proglass.core.SqmCalc
-import com.jubersaleem.proglass.core.XlsxIo
-import com.jubersaleem.proglass.core.optimizationCutsRows
-import com.jubersaleem.proglass.core.optimizationPdfBytes
-import com.jubersaleem.proglass.core.optimizationRows
-import com.jubersaleem.proglass.model.StockSheet
-import com.jubersaleem.proglass.model.newId
-import com.jubersaleem.proglass.optimize.MarginProfile
-import com.jubersaleem.proglass.optimize.OptResult
-import com.jubersaleem.proglass.optimize.OptSettings
-import com.jubersaleem.proglass.optimize.Optimizer
-import com.jubersaleem.proglass.optimize.PieceSpec
-import com.jubersaleem.proglass.optimize.PlatePattern
-import com.jubersaleem.proglass.optimize.SplitRule
-import com.jubersaleem.proglass.optimize.StockSpec
+import proglass.core.AppStore
+import proglass.core.Money
+import proglass.core.SqmCalc
+import proglass.core.XlsxIo
+import proglass.core.optimizationCutsRows
+import proglass.core.optimizationPdfBytes
+import proglass.core.optimizationRows
+import proglass.model.StockSheet
+import proglass.model.newId
+import proglass.optimize.MarginProfile
+import proglass.optimize.OptResult
+import proglass.optimize.OptSettings
+import proglass.optimize.Optimizer
+import proglass.optimize.PieceSpec
+import proglass.optimize.PlatePattern
+import proglass.optimize.SplitRule
+import proglass.optimize.StockSpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -506,8 +506,8 @@ private val PIECE_COLORS = listOf(
 private fun SheetPreview(
     stockW: Int,
     stockH: Int,
-    placed: List<com.jubersaleem.proglass.optimize.PlacedPiece>,
-    freeRects: List<com.jubersaleem.proglass.optimize.IntRect>,
+    placed: List<proglass.optimize.PlacedPiece>,
+    freeRects: List<proglass.optimize.IntRect>,
     marginLeft: Int?,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {

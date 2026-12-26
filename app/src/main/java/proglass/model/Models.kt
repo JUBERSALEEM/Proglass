@@ -1,4 +1,4 @@
-package com.jubersaleem.proglass.model
+package proglass.model
 
 import java.util.UUID
 
@@ -37,7 +37,7 @@ object GlassTypes {
  * One cut-size row. Shared by Inquiry and Proforma (Step 5 grid):
  * GlassRef, W1/H1 (pane 1, mm), W2/H2 (pane 2, mm, 0 for single glass),
  * Qty. SQM values are never stored — they are always derived (see
- * [com.jubersaleem.proglass.core.SqmCalc]), exactly like the desktop grid.
+ * [proglass.core.SqmCalc]), exactly like the desktop grid.
  */
 data class GlassLine(
     val id: String = newId(),
@@ -82,7 +82,7 @@ data class Inquiry(
 /**
  * Step 4 "Pricing Estimator" section — one calculation section per spec
  * group. Unified field set; the UI shows the fields relevant to the
- * selected glass type and [com.jubersaleem.proglass.core.PricingCalc]
+ * selected glass type and [proglass.core.PricingCalc]
  * applies the exact reference formulas:
  *
  *   SGU     rate = (base / yield + cutting + tempering) x (1 + margin%)

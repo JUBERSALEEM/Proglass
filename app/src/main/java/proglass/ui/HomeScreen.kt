@@ -1,4 +1,4 @@
-package com.jubersaleem.proglass.ui
+package proglass.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,9 +36,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.jubersaleem.proglass.core.AppStore
-import com.jubersaleem.proglass.core.PiCalc
-import com.jubersaleem.proglass.core.SqmCalc
+import proglass.core.AppStore
+import proglass.core.PiCalc
+import proglass.core.SqmCalc
 
 @Composable
 fun HomeScreen(
@@ -101,7 +101,7 @@ fun HomeScreen(
             }
             if (pipelineValue > 0) {
                 Text(
-                    "Open proforma pipeline: ${com.jubersaleem.proglass.core.Money.fmt(pipelineValue, store.currency)}",
+                    "Open proforma pipeline: ${proglass.core.Money.fmt(pipelineValue, store.currency)}",
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary,
                 )

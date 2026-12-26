@@ -1,4 +1,4 @@
-package com.jubersaleem.proglass.ui
+package proglass.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing

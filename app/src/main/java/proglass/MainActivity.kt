@@ -1,4 +1,4 @@
-package com.jubersaleem.proglass
+package proglass
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -15,20 +15,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import com.jubersaleem.proglass.core.AppStore
-import com.jubersaleem.proglass.ui.AboutScreen
-import com.jubersaleem.proglass.ui.HomeScreen
-import com.jubersaleem.proglass.ui.InquiryEditorScreen
-import com.jubersaleem.proglass.ui.InquiryListScreen
-import com.jubersaleem.proglass.ui.LicensesScreen
-import com.jubersaleem.proglass.ui.OptimizationScreen
-import com.jubersaleem.proglass.ui.PrivacyScreen
-import com.jubersaleem.proglass.ui.ProformaEditorScreen
-import com.jubersaleem.proglass.ui.ProformaListScreen
-import com.jubersaleem.proglass.ui.ProGlassTheme
-import com.jubersaleem.proglass.ui.SplashScreen
-import com.jubersaleem.proglass.ui.TermsConsentDialog
-import com.jubersaleem.proglass.ui.TermsScreen
+import proglass.core.AppStore
+import proglass.ui.AboutScreen
+import proglass.ui.HomeScreen
+import proglass.ui.InquiryEditorScreen
+import proglass.ui.InquiryListScreen
+import proglass.ui.LicensesScreen
+import proglass.ui.OptimizationScreen
+import proglass.ui.PrivacyScreen
+import proglass.ui.ProformaEditorScreen
+import proglass.ui.ProformaListScreen
+import proglass.ui.ProGlassTheme
+import proglass.ui.SplashScreen
+import proglass.ui.TermsConsentDialog
+import proglass.ui.TermsScreen
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 

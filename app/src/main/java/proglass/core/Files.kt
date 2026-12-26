@@ -1,4 +1,4 @@
-package com.jubersaleem.proglass.core
+package proglass.core
 
 import android.content.Context
 import android.content.Intent
@@ -8,10 +8,10 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import androidx.core.content.FileProvider
-import com.jubersaleem.proglass.model.GlassLine
-import com.jubersaleem.proglass.model.Inquiry
-import com.jubersaleem.proglass.model.ProformaInvoice
-import com.jubersaleem.proglass.optimize.OptResult
+import proglass.model.GlassLine
+import proglass.model.Inquiry
+import proglass.model.ProformaInvoice
+import proglass.optimize.OptResult
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.io.ByteArrayInputStream
@@ -439,7 +439,7 @@ fun proformaSummaryRows(pi: ProformaInvoice): List<List<Any?>> {
 fun proformaChargesRows(pi: ProformaInvoice): List<List<Any?>> {
     val metrics = PiCalc.metrics(pi)
     val rows = mutableListOf<List<Any?>>(listOf("Charge", "Unit", "Qty / Metric", "Rate", "Amount"))
-    val templates = com.jubersaleem.proglass.model.ChargeTemplates.ALL.associateBy { it.key }
+    val templates = proglass.model.ChargeTemplates.ALL.associateBy { it.key }
     pi.charges.filter { it.enabled }.forEach { c ->
         val t = templates[c.key]
         rows += listOf(
@@ -698,7 +698,7 @@ fun proformaPdfBytes(pi: ProformaInvoice): ByteArray {
     if (enabled.isNotEmpty() || pi.customCharges.isNotEmpty()) {
         b.section("Other charges (Step 6)")
         val crows = enabled.map { c ->
-            val tpl = com.jubersaleem.proglass.model.ChargeTemplates.byKey(c.key)
+            val tpl = proglass.model.ChargeTemplates.byKey(c.key)
             listOf(tpl.name, num3(PiCalc.chargeQty(c, t.metrics)), num(c.rate), num(PiCalc.chargeAmount(c, t.metrics)))
         } + pi.customCharges.map { listOf(it.name, "1.000", num(it.amount), num(it.amount)) }
         b.table(listOf("Charge", "Qty / Metric", "Rate", "Amount"), crows, listOf(240f, 120f, 110f, 130f), setOf(1, 2, 3))

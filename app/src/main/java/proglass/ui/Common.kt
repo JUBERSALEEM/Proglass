@@ -1,4 +1,4 @@
-package com.jubersaleem.proglass.ui
+package proglass.ui
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -48,16 +48,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.jubersaleem.proglass.core.CsvIo
-import com.jubersaleem.proglass.core.LineCalc
-import com.jubersaleem.proglass.core.PricingCalc
-import com.jubersaleem.proglass.core.SqmCalc
-import com.jubersaleem.proglass.core.XlsxIo
-import com.jubersaleem.proglass.core.copyToUri
-import com.jubersaleem.proglass.core.exportFile
-import com.jubersaleem.proglass.core.shareFile
-import com.jubersaleem.proglass.model.GlassLine
-import com.jubersaleem.proglass.model.PricingSection
+import proglass.core.CsvIo
+import proglass.core.LineCalc
+import proglass.core.PricingCalc
+import proglass.core.SqmCalc
+import proglass.core.XlsxIo
+import proglass.core.copyToUri
+import proglass.core.exportFile
+import proglass.core.shareFile
+import proglass.model.GlassLine
+import proglass.model.PricingSection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -284,7 +284,7 @@ fun LineItemEditor(
                 )
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "Value ${com.jubersaleem.proglass.core.Money.fmt(PricingCalc.lineValue(line, section), currency)}",
+                        "Value ${proglass.core.Money.fmt(PricingCalc.lineValue(line, section), currency)}",
                         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
                     )

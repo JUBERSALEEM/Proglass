@@ -1,18 +1,18 @@
-package com.jubersaleem.proglass.core
+package proglass.core
 
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.jubersaleem.proglass.model.ChargeState
-import com.jubersaleem.proglass.model.CustomCharge
-import com.jubersaleem.proglass.model.GlassLine
-import com.jubersaleem.proglass.model.GlassTypes
-import com.jubersaleem.proglass.model.Inquiry
-import com.jubersaleem.proglass.model.PricingSection
-import com.jubersaleem.proglass.model.ProformaInvoice
-import com.jubersaleem.proglass.model.StockSheet
-import com.jubersaleem.proglass.model.newId
+import proglass.model.ChargeState
+import proglass.model.CustomCharge
+import proglass.model.GlassLine
+import proglass.model.GlassTypes
+import proglass.model.Inquiry
+import proglass.model.PricingSection
+import proglass.model.ProformaInvoice
+import proglass.model.StockSheet
+import proglass.model.newId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -364,7 +364,7 @@ class AppStore(context: Context) {
                     projectDescription = o.optString("projectDescription"),
                     salesmanName = o.optString("salesmanName"),
                     preparedBy = o.optString("preparedBy"),
-                    status = com.jubersaleem.proglass.model.InquiryStatuses.normalize(o.optString("status")),
+                    status = proglass.model.InquiryStatuses.normalize(o.optString("status")),
                     priority = o.optString("priority", "Normal"),
                     notes = o.optString("notes"),
                     receivedAt = o.optString("receivedAt"),
@@ -435,7 +435,7 @@ class AppStore(context: Context) {
                     salesmanName = o.optString("salesmanName"),
                     date = o.optString("date"),
                     validityDays = o.optInt("validityDays", 30),
-                    status = com.jubersaleem.proglass.model.PiStatuses.normalize(o.optString("status")),
+                    status = proglass.model.PiStatuses.normalize(o.optString("status")),
                     currency = o.optString("currency", "AED"),
                     notes = o.optString("notes"), terms = o.optString("terms"),
                     discountPercent = o.optDouble("discountPercent", 0.0),

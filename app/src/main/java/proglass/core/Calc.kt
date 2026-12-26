@@ -1,12 +1,12 @@
-package com.jubersaleem.proglass.core
+package proglass.core
 
-import com.jubersaleem.proglass.model.ChargeState
-import com.jubersaleem.proglass.model.ChargeTemplates
-import com.jubersaleem.proglass.model.ChargeUnit
-import com.jubersaleem.proglass.model.GlassLine
-import com.jubersaleem.proglass.model.GlassTypes
-import com.jubersaleem.proglass.model.PricingSection
-import com.jubersaleem.proglass.model.ProformaInvoice
+import proglass.model.ChargeState
+import proglass.model.ChargeTemplates
+import proglass.model.ChargeUnit
+import proglass.model.GlassLine
+import proglass.model.GlassTypes
+import proglass.model.PricingSection
+import proglass.model.ProformaInvoice
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode

@@ -39,7 +39,7 @@ The in-app Terms & Privacy texts and the files in `docs/` are identical in subst
 | Field | Suggested value |
 |---|---|
 | App name | ProGlass |
-| Package name | `com.jubersaleem.proglass` (must match `applicationId`) |
+| Package name | `com.proglass` (must match `applicationId`) |
 | Default language | English |
 | App type / category | App · Business (or Productivity) |
 | Target audience | Business users, 18+ ("not for children") |

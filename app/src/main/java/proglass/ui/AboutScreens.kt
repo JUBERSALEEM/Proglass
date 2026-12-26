@@ -1,4 +1,4 @@
-package com.jubersaleem.proglass.ui
+package proglass.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -36,7 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.jubersaleem.proglass.core.AppStore
+import proglass.core.AppStore
 import kotlinx.coroutines.launch
 
 const val APP_VERSION_LABEL = "1.0.0"
@@ -155,7 +155,7 @@ fun AboutScreen(
         GlassCard {
             SectionTitle("App information")
             Spacer(Modifier.height(6.dp))
-            Text("Package: com.jubersaleem.proglass", style = MaterialTheme.typography.bodyMedium)
+            Text("Package: com.proglass", style = MaterialTheme.typography.bodyMedium)
             Text("Minimum Android: 8.0 (API 26) · Target: Android 15 (API 35)", style = MaterialTheme.typography.bodyMedium)
             Text("Permissions: none. No internet connection is used by the app.", style = MaterialTheme.typography.bodyMedium)
             Text(

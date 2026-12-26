@@ -1,4 +1,4 @@
-package com.jubersaleem.proglass.ui
+package proglass.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,30 +44,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.jubersaleem.proglass.core.AppStore
-import com.jubersaleem.proglass.core.LineCalc
-import com.jubersaleem.proglass.core.LineImport
-import com.jubersaleem.proglass.core.Money
-import com.jubersaleem.proglass.core.PiCalc
-import com.jubersaleem.proglass.core.PricingCalc
-import com.jubersaleem.proglass.core.SqmCalc
-import com.jubersaleem.proglass.core.XlsxIo
-import com.jubersaleem.proglass.core.proformaChargesRows
-import com.jubersaleem.proglass.core.proformaLinesRows
-import com.jubersaleem.proglass.core.proformaPdfBytes
-import com.jubersaleem.proglass.core.proformaSummaryRows
-import com.jubersaleem.proglass.core.todayStr
-import com.jubersaleem.proglass.model.ChargeState
-import com.jubersaleem.proglass.model.ChargeTemplates
-import com.jubersaleem.proglass.model.ChargeUnit
-import com.jubersaleem.proglass.model.CustomCharge
-import com.jubersaleem.proglass.model.GlassLine
-import com.jubersaleem.proglass.model.GlassTypes
-import com.jubersaleem.proglass.model.PiStatuses
-import com.jubersaleem.proglass.model.PricingSection
-import com.jubersaleem.proglass.model.ProformaInvoice
-import com.jubersaleem.proglass.model.ValidationLimits
-import com.jubersaleem.proglass.model.newId
+import proglass.core.AppStore
+import proglass.core.LineCalc
+import proglass.core.LineImport
+import proglass.core.Money
+import proglass.core.PiCalc
+import proglass.core.PricingCalc
+import proglass.core.SqmCalc
+import proglass.core.XlsxIo
+import proglass.core.proformaChargesRows
+import proglass.core.proformaLinesRows
+import proglass.core.proformaPdfBytes
+import proglass.core.proformaSummaryRows
+import proglass.core.todayStr
+import proglass.model.ChargeState
+import proglass.model.ChargeTemplates
+import proglass.model.ChargeUnit
+import proglass.model.CustomCharge
+import proglass.model.GlassLine
+import proglass.model.GlassTypes
+import proglass.model.PiStatuses
+import proglass.model.PricingSection
+import proglass.model.ProformaInvoice
+import proglass.model.ValidationLimits
+import proglass.model.newId
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -635,7 +635,7 @@ private fun Step5Items(
 private fun Step6Charges(
     charges: MutableList<ChargeState>,
     customs: MutableList<CustomCharge>,
-    metrics: com.jubersaleem.proglass.core.PiMetrics,
+    metrics: proglass.core.PiMetrics,
     currency: String,
     sections: List<PricingSection>,
     onChargeChange: (Int, ChargeState) -> Unit,

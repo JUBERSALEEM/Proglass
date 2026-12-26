@@ -1,11 +1,11 @@
 # Optimization engine — desktop → Android port map
 
 The Android engine lives in
-[`optimize/Optimizer.kt`](../app/src/main/java/com/jubersaleem/proglass/optimize/Optimizer.kt)
+[`optimize/Optimizer.kt`](../app/src/main/java/proglass/optimize/Optimizer.kt)
 and is a faithful mobile port of the reference desktop engine
 (`Services/Optimization/*` in ProGlassAutomationADV). It is pure Kotlin
 (no Android imports) so it is unit-tested on the JVM — see
-[`OptEngineTest.kt`](../app/src/test/java/com/jubersaleem/proglass/OptEngineTest.kt).
+[`OptEngineTest.kt`](../app/src/test/java/proglass/OptEngineTest.kt).
 
 ## What was ported
 

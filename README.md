@@ -2,7 +2,7 @@
 
 **Glass industry companion app: customer inquiries, proforma invoices (Steps 4–6), and a ported 2D cutting-optimization engine — native Kotlin / Jetpack Compose, fully offline, free stack only, ready to publish on Google Play.**
 
-Package: `com.jubersaleem.proglass` · Min Android 8.0 (API 26) · Target Android 15 (API 35) · No permissions, no internet, no ads, no tracking.
+Package: `com.proglass` · Min Android 8.0 (API 26) · Target Android 15 (API 35) · No permissions, no internet, no ads, no tracking.
 
 ![ProGlass icon](assets/icon-512.png)
 
@@ -67,7 +67,7 @@ Unit tests cover: 0.5 SQM floor, SGU/DGU rate formulas (incl. the reference work
 ## Project layout
 
 ```
-app/src/main/java/com/jubersaleem/proglass/
+app/src/main/java/proglass/
   MainActivity.kt        entry, navigation back-stack, splash + terms gate
   model/Models.kt        Inquiry, Proforma (Step 4 sections, Step 5 lines, Step 6 charges), stocks
   core/Calc.kt           SQM/money rules, Step 4 pricing, Step 5/6 math (ported)

@@ -1,4 +1,4 @@
-package com.jubersaleem.proglass.ui
+package proglass.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,19 +44,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.jubersaleem.proglass.core.AppStore
-import com.jubersaleem.proglass.core.CsvIo
-import com.jubersaleem.proglass.core.LineImport
-import com.jubersaleem.proglass.core.PiCalc
-import com.jubersaleem.proglass.core.SqmCalc
-import com.jubersaleem.proglass.core.XlsxIo
-import com.jubersaleem.proglass.core.inquiryExportRows
-import com.jubersaleem.proglass.core.inquiryPdfBytes
-import com.jubersaleem.proglass.core.todayStr
-import com.jubersaleem.proglass.model.GlassLine
-import com.jubersaleem.proglass.model.Inquiry
-import com.jubersaleem.proglass.model.InquiryStatuses
-import com.jubersaleem.proglass.model.ValidationLimits
+import proglass.core.AppStore
+import proglass.core.CsvIo
+import proglass.core.LineImport
+import proglass.core.PiCalc
+import proglass.core.SqmCalc
+import proglass.core.XlsxIo
+import proglass.core.inquiryExportRows
+import proglass.core.inquiryPdfBytes
+import proglass.core.todayStr
+import proglass.model.GlassLine
+import proglass.model.Inquiry
+import proglass.model.InquiryStatuses
+import proglass.model.ValidationLimits
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
