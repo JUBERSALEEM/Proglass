@@ -24,6 +24,17 @@ object PiStatuses {
     }
 }
 
+/** Proforma direction: issued by us to a customer, or received from a supplier. */
+object PiTypes {
+    const val ISSUED = "Issued"
+    const val RECEIVED = "Received"
+    val ALL = listOf(ISSUED, RECEIVED)
+    fun normalize(v: String?): String {
+        val t = v?.trim().orEmpty()
+        return ALL.firstOrNull { it.equals(t, true) } ?: ISSUED
+    }
+}
+
 /** Glass build types priced in Step 4 of the reference proforma wizard. */
 object GlassTypes {
     val ALL = listOf("SGU", "DGU", "LAM", "DGU+LAM")
@@ -76,6 +87,11 @@ data class Inquiry(
     val receivedAt: String = "", // yyyy-MM-dd (local)
     val updatedAt: Long = System.currentTimeMillis(),
     val convertedPiNumber: String = "",
+    /** Linked saved company (see [Company]); blank = none. */
+    val companyId: String = "",
+    /** Specification groups: each spec renders as a heading ("Specification N: ...")
+     *  with its glass lines underneath, exactly like the proforma Step 5 grid. */
+    val specs: List<SpecSection> = listOf(SpecSection()),
     val lines: List<GlassLine> = emptyList(),
 )
 
@@ -205,6 +221,11 @@ data class ProformaInvoice(
     val customCharges: List<CustomCharge> = emptyList(),
     val inquiryId: String = "",
     val inquiryNumber: String = "",
+    /** Linked saved company (see [Company]); blank = none. */
+    val companyId: String = "",
+    /** [PiTypes]: Issued = we issued it to a customer; Received = the glass
+     *  company's PI recorded against our inquiry (prices entered manually). */
+    val piType: String = PiTypes.ISSUED,
     val updatedAt: Long = System.currentTimeMillis(),
 )
 
@@ -260,3 +281,107 @@ object ValidationLimits {
         return errors
     }
 }
+
+/** Saved-company types (master data, like the reference SavedCompany). */
+object CompanyTypes {
+    const val SUPPLIER = "Supplier"
+    const val CUSTOMER = "Customer"
+    const val BOTH = "Both"
+    val ALL = listOf(SUPPLIER, CUSTOMER, BOTH)
+    fun normalize(v: String?): String {
+        val t = v?.trim().orEmpty()
+        return ALL.firstOrNull { it.equals(t, true) } ?: BOTH
+    }
+}
+
+/**
+ * A saved company the app user deals with — a glass supplier, a customer,
+ * or both. Inquiries, proformas and LPOs link to a company (`companyId`);
+ * the company page then lists every document raised under it plus its
+ * contacts / customer list.
+ */
+data class Company(
+    val id: String = newId(),
+    val name: String = "",
+    val type: String = CompanyTypes.BOTH,
+    val contactPerson: String = "",
+    val phone: String = "",
+    val email: String = "",
+    val location: String = "",
+    val trn: String = "",
+    val notes: String = "",
+    val usageCount: Int = 0,
+    val lastUsedAt: Long = 0L,
+) {
+    val isValid: Boolean get() = name.isNotBlank()
+}
+
+/** The app user's own profile (My Profile page). Used on LPOs and documents. */
+data class UserProfile(
+    val name: String = "",
+    val phone: String = "",
+    val email: String = "",
+    val designation: String = "",
+    val companyName: String = "",
+    val companyLocation: String = "",
+    val companyTrn: String = "",
+    val address: String = "",
+)
+
+/** LPO lifecycle. */
+object LpoStatuses {
+    val ALL = listOf("Draft", "Sent", "Confirmed", "Delivered", "Cancelled")
+    fun normalize(v: String?): String {
+        val t = v?.trim().orEmpty()
+        return ALL.firstOrNull { it.equals(t, true) } ?: t.ifBlank { "Draft" }
+    }
+}
+
+/** Returned when a PI is converted to LPO without terms; user-editable. */
+const val LPO_DEFAULT_TERMS = """1. Confirmation
+Please confirm acceptance of this Local Purchase Order (LPO) by returning a signed copy or replying by email.
+2. Delivery
+Supply the goods described above to the delivery address within the agreed lead time from confirmation.
+3. Pricing
+Prices are firm and inclusive of all charges stated in this order unless otherwise agreed in writing.
+4. Documents
+Supplier invoice must quote this LPO number. Copies of delivery note / test certificates to accompany the goods where applicable.
+5. Payment
+Payment as per agreed credit terms from receipt of supplier invoice and delivery documents."""
+
+data class LocalPurchaseOrder(
+    val id: String = newId(),
+    val number: String = "",           // LPO-YYYY-###
+    val date: String = "",             // yyyy-MM-dd
+    val status: String = "Draft",
+    val currency: String = "AED",
+    // Supplier (the glass company we order from)
+    val supplierCompanyId: String = "",
+    val supplierName: String = "",
+    val supplierLocation: String = "",
+    val supplierTrn: String = "",
+    val supplierContact: String = "",
+    // Buyer (us — the app user / our company)
+    val buyerName: String = "",
+    val buyerCompany: String = "",
+    val buyerPhone: String = "",
+    val buyerEmail: String = "",
+    val buyerTrn: String = "",
+    // Source documents
+    val piId: String = "",
+    val piNumber: String = "",
+    val inquiryNumber: String = "",
+    val projectName: String = "",
+    val projectDescription: String = "",
+    val preparedBy: String = "",
+    val discountPercent: Double = 0.0,
+    val taxPercent: Double = 5.0,
+    val notes: String = "",
+    val terms: String = "",
+    val sections: List<SpecSection> = listOf(SpecSection()),
+    val lines: List<GlassLine> = emptyList(),
+    val charges: List<ChargeState> = ChargeState.defaults(),
+    val customCharges: List<CustomCharge> = emptyList(),
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+)

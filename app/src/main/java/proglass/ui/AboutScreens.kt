@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.dp
 import proglass.core.AppStore
 import kotlinx.coroutines.launch
 
-const val APP_VERSION_LABEL = "1.0.0"
+const val APP_VERSION_LABEL = "1.2.0"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,7 +109,8 @@ fun AboutScreen(
                 "Inquiry — capture customer enquiries and glass sizes (W1/H1/W2/H2/Qty) with automatic SQM. No pricing in inquiries, by design.",
                 "Proforma Invoice — Step 4 spec generator (SGU/DGU/LAM/DGU+LAM builds, no price maths), Step 5 single-row dimension grid with manual Price per SQM, Step 6 other charges & wastage. Documents print as professional A4 pages.",
                 "Cutting optimization — the desktop guillotine engine ported to Android: house margins, kerf, rotation, multi-strategy search, remnants and cut lists.",
-                "Documents — Excel (.xlsx), CSV and professional A4 PDF export for inquiries, proformas and cut lists, with an identical on-screen A4 preview. Import Excel/CSV glass sizes; SQM is always recalculated on-device.",
+                "Documents — Excel (.xlsx), CSV and professional A4 PDF export for inquiries, proformas, LPOs and cut lists, with an identical on-screen A4 preview. Import Excel/CSV glass sizes; SQM is always recalculated on-device.",
+                "Companies & LPO — save suppliers/customers once and file every document under them; confirm the order and convert the proforma into a Local Purchase Order with one tap.",
                 "Fully offline — no account, no ads, no analytics. Your documents never leave this device unless you share or save them yourself.",
             ).forEach {
                 Row(Modifier.padding(vertical = 3.dp)) {

@@ -4,6 +4,14 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,16 +70,88 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * Claymorphism card: a soft inflated piece floating on the board —
+ * big radius, deep soft shadow, matte vertical gradient and a bright
+ * top-left highlight wash. Compact 10dp padding for mobile density.
+ */
 @Composable
 fun GlassCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    val scheme = MaterialTheme.colorScheme
+    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    val shape = RoundedCornerShape(24.dp)
+    val shadowTint = if (dark) Color.Black.copy(alpha = 0.5f) else Brand.ClayShadow.copy(alpha = 0.5f)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .shadow(elevation = 10.dp, shape = shape, ambientColor = shadowTint, spotColor = shadowTint)
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(scheme.surface, scheme.surfaceVariant)))
+            .border(1.dp, scheme.outlineVariant.copy(alpha = 0.55f), shape),
     ) {
-        Column(Modifier.padding(14.dp)) { content() }
+        // Clay top-left highlight wash (drawn under the content).
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = if (dark) 0.10f else 0.35f), Color.Transparent),
+                ),
+            ),
+        )
+        Column(Modifier.padding(10.dp)) { content() }
+    }
+}
+
+/** Inset "pressed clay" well colours shared by every text field. */
+@Composable
+fun clayFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+    cursorColor = MaterialTheme.colorScheme.primary,
+    focusedLabelColor = MaterialTheme.colorScheme.primary,
+    unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+)
+
+/**
+ * Saved-company picker: horizontally scrolling clay chips (None + every
+ * saved company). Selecting a company fills the document's customer
+ * fields at the call site.
+ */
+@Composable
+fun CompanyPickerRow(
+    companies: List<proglass.model.Company>,
+    selectedId: String,
+    onSelect: (proglass.model.Company?) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Company (saved)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FilterChip(
+                selected = selectedId.isBlank(),
+                onClick = { onSelect(null) },
+                label = { Text("None", maxLines = 1) },
+                shape = RoundedCornerShape(12.dp),
+            )
+            companies.forEach { c ->
+                FilterChip(
+                    selected = c.id == selectedId,
+                    onClick = { onSelect(c) },
+                    label = { Text(c.name.ifBlank { "Company" }, maxLines = 1) },
+                    shape = RoundedCornerShape(12.dp),
+                )
+            }
+        }
+        if (companies.isEmpty()) {
+            Text(
+                "No saved companies yet — add suppliers/customers from the Companies page.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -100,12 +180,13 @@ fun ProField(
         value = value,
         onValueChange = onChange,
         label = { Text(label, maxLines = 1) },
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().heightIn(min = 50.dp),
         keyboardOptions = KeyboardOptions(keyboardType = keyboard),
         enabled = enabled,
         singleLine = singleLine,
         minLines = minLines,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = clayFieldColors(),
     )
 }
 
@@ -125,10 +206,11 @@ fun IntField(label: String, value: Int, onValue: (Int) -> Unit, modifier: Modifi
             onValue(text.toIntOrNull() ?: 0)
         },
         label = { Text(label, maxLines = 1) },
-        modifier = modifier,
+        modifier = modifier.heightIn(min = 48.dp),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         singleLine = true,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = clayFieldColors(),
     )
 }
 
@@ -146,11 +228,12 @@ fun DoubleField(label: String, value: Double, onValue: (Double) -> Unit, modifie
             onValue(text.toDoubleOrNull() ?: 0.0)
         },
         label = { Text(label, maxLines = 1) },
-        modifier = modifier,
+        modifier = modifier.heightIn(min = 48.dp),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         enabled = enabled,
         singleLine = true,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = clayFieldColors(),
     )
 }
 
@@ -255,9 +338,10 @@ fun LineItemEditor(
                 value = refText,
                 onValueChange = { refText = it; onChange(line.copy(glassRef = it)) },
                 label = { Text("Glass Ref", maxLines = 1, style = MaterialTheme.typography.labelSmall) },
-                modifier = Modifier.weight(1.15f),
+                modifier = Modifier.weight(1.15f).heightIn(min = 48.dp),
                 singleLine = true,
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = clayFieldColors(),
             )
             IntField("W1", line.w1, { onChange(line.copy(w1 = it)) }, Modifier.weight(0.62f))
             IntField("H1", line.h1, { onChange(line.copy(h1 = it)) }, Modifier.weight(0.62f))

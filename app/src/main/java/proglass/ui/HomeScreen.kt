@@ -22,6 +22,9 @@ import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +52,9 @@ fun HomeScreen(
     onNewProforma: () -> Unit,
     onOpenOptimizer: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenCompanies: () -> Unit = {},
+    onOpenLpos: () -> Unit = {},
+    onOpenProfile: () -> Unit = {},
 ) {
     val openInquiries = store.inquiries.count { it.status in listOf("Received", "Prepared", "Sent") }
     val draftPi = store.proformas.count { it.status == "Draft" }
@@ -121,6 +127,24 @@ fun HomeScreen(
                 onClick = onOpenProformas,
             )
             ModuleCard(
+                icon = Icons.Filled.Business, tint = Color(0xFF0E8A7B),
+                title = "Companies",
+                subtitle = "Saved suppliers & customers. Every inquiry, proforma and LPO can be filed under a company — with its contacts and document history in one place.",
+                onClick = onOpenCompanies,
+            )
+            ModuleCard(
+                icon = Icons.Filled.ShoppingCart, tint = Color(0xFFB45309),
+                title = "Local Purchase Orders",
+                subtitle = "Confirm the order, then convert the proforma into an LPO: priced purchase order with supplier/buyer blocks, A4 PDF and Excel/CSV export.",
+                onClick = onOpenLpos,
+            )
+            ModuleCard(
+                icon = Icons.Filled.Person, tint = Color(0xFF14456E),
+                title = "My Profile",
+                subtitle = "Your name, contact number and company details as the app user — printed on LPOs and documents.",
+                onClick = onOpenProfile,
+            )
+            ModuleCard(
                 icon = Icons.Filled.ContentCut, tint = Color(0xFF7A4FA3),
                 title = "Cutting Optimization",
                 subtitle = "Ported guillotine engine: multi-strategy search, kerf & house margins, rotation, remnants, cut lists and sheet previews.",
@@ -140,7 +164,7 @@ fun HomeScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                "ProGlass v1.0.0 · Made for the glass industry",
+                "ProGlass v1.2.0 · Made for the glass industry",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -159,7 +183,7 @@ private fun StatCard(modifier: Modifier, label: String, value: String, sub: Stri
 
 @Composable
 private fun ModuleCard(icon: ImageVector, tint: Color, title: String, subtitle: String, onClick: () -> Unit) {
-    GlassCard(Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick)) {
+    GlassCard(Modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick)) {
         Row(verticalAlignment = Alignment.Top) {
             Box(
                 Modifier.size(46.dp).clip(CircleShape).background(tint.copy(alpha = 0.14f)),

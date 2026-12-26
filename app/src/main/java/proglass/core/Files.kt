@@ -11,6 +11,8 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import proglass.model.GlassLine
 import proglass.model.Inquiry
+import proglass.model.LocalPurchaseOrder
+import proglass.model.LPO_DEFAULT_TERMS
 import proglass.model.ProformaInvoice
 import proglass.optimize.OptResult
 import org.xmlpull.v1.XmlPullParser
@@ -986,7 +988,11 @@ class PdfBuilder(
     }
 
     /** Two signature cards (Prepared By | Client Approval). */
-    fun signatureSection(preparedName: String, preparedDept: String, statusText: String, statusColor: Int) {
+    fun signatureSection(
+        preparedName: String, preparedDept: String, statusText: String, statusColor: Int,
+        rightTitle: String = "CLIENT APPROVAL SIGN & MOB NUMBER",
+        rightCaption: String = "Authorized Name & Stamp",
+    ) {
         val c = ready()
         val gap = 12f
         val cardW = (contentWidth - gap) / 2f
@@ -1016,7 +1022,7 @@ class PdfBuilder(
         c.drawText(truncate(statusText.ifBlank { "Draft" }, sv, cardW - 70f), margin + 42f, ry, sv)
         // Right: client approval
         val x2 = margin + cardW + gap
-        card(x2, "CLIENT APPROVAL SIGN & MOB NUMBER")
+        card(x2, rightTitle)
         fun signLine(label: String, baseY: Float, x: Float) {
             val lp = paint(8.5f, MUTED)
             c.drawText(label, x + 8f, baseY, lp)
@@ -1026,7 +1032,7 @@ class PdfBuilder(
         signLine("Approval Sign:", y + 40f, x2)
         signLine("Mobile Number:", y + 56f, x2)
         val ip = paint(8f, MUTED, italic = true)
-        c.drawText("Authorized Name & Stamp", x2 + 8f, y + 70f, ip)
+        c.drawText(rightCaption, x2 + 8f, y + 70f, ip)
         y += cardH + 14f
     }
 
@@ -1067,7 +1073,7 @@ private fun fmtQty(v: Double): String =
     else num3(v).trimEnd('0').trimEnd('.')
 
 private fun docStatusColor(status: String): Int = when (status.trim().lowercase()) {
-    "approved" -> Color.parseColor("#047857")
+    "approved", "confirmed" -> Color.parseColor("#047857")
     "sent" -> Color.parseColor("#0B1F3A")
     "rejected" -> Color.parseColor("#B91C1C")
     "expired" -> Color.parseColor("#9A6B00")
@@ -1075,7 +1081,7 @@ private fun docStatusColor(status: String): Int = when (status.trim().lowercase(
 }
 
 /** A4 professional inquiry document (reference letterhead/cards/table pattern, no pricing). */
-fun inquiryPdfBytes(inq: Inquiry, companyName: String = "", companyLocation: String = "", companyTrn: String = ""): ByteArray {
+fun inquiryPdfBytes(inq: Inquiry, companyName: String = "", companyLocation: String = "", companyTrn: String = "", companyLabel: String = ""): ByteArray {
     fun render(totalPages: Int): Pair<ByteArray, Int> {
         val b = PdfBuilder("Inquiry", inq.number, companyName.ifBlank { "ProGlass" }, totalPages)
         b.letterhead(companyLocation, companyTrn, fmtDocDate(inq.receivedAt))
@@ -1086,6 +1092,7 @@ fun inquiryPdfBytes(inq: Inquiry, companyName: String = "", companyLocation: Str
                 "CUSTOMER LOCATION" to inq.customerLocation,
                 "PREPARED BY" to inq.preparedBy,
                 "REFERENCE" to inq.reference,
+                "COMPANY" to companyLabel,
             ),
             "PROJECT ESTIMATE METRIC",
             listOf(
@@ -1097,33 +1104,43 @@ fun inquiryPdfBytes(inq: Inquiry, companyName: String = "", companyLocation: Str
             ),
         )
         b.hairline()
-        val valid = inq.lines.filter { it.isValid }
-        b.banner("Specification 1: ${inq.projectName.ifBlank { "Scope of Supply" }}")
-        val rows = valid.mapIndexed { i, l ->
-            listOf(
-                PdfBuilder.Cell((i + 1).toString(), PdfBuilder.Align.CENTER),
-                PdfBuilder.Cell(l.glassRef.ifBlank { "—" }),
-                PdfBuilder.Cell(l.w1.toString(), PdfBuilder.Align.RIGHT),
-                PdfBuilder.Cell(l.h1.toString(), PdfBuilder.Align.RIGHT),
-                PdfBuilder.Cell(l.w2.toString(), PdfBuilder.Align.RIGHT),
-                PdfBuilder.Cell(l.h2.toString(), PdfBuilder.Align.RIGHT),
-                PdfBuilder.Cell(l.qty.toString(), PdfBuilder.Align.CENTER),
-                PdfBuilder.Cell(num3(SqmCalc.panel(l.w1, l.h1)), PdfBuilder.Align.RIGHT),
-                PdfBuilder.Cell(num3(SqmCalc.total(l.w1, l.h1, l.qty)), PdfBuilder.Align.RIGHT, bold = true),
+        val specs = inq.specs.ifEmpty { listOf(proglass.model.SpecSection()) }
+        var grandQty = 0
+        var grandSqm = 0.0
+        specs.forEachIndexed { gi, sec ->
+            val groupLines = inq.lines.filter { it.isValid && it.groupIndex == gi }
+            val gQty = groupLines.sumOf { it.qty }
+            val gSqm = groupLines.sumOf { SqmCalc.total(it.w1, it.h1, it.qty) }
+            grandQty += gQty; grandSqm += gSqm
+            val heading = sec.displaySpecLabel.ifBlank { sec.name }
+            b.banner("Specification ${gi + 1}: ${heading.ifBlank { inq.projectName.ifBlank { "Scope of Supply" } }}")
+            val rows = groupLines.mapIndexed { i, l ->
+                listOf(
+                    PdfBuilder.Cell((i + 1).toString(), PdfBuilder.Align.CENTER),
+                    PdfBuilder.Cell(l.glassRef.ifBlank { "—" }),
+                    PdfBuilder.Cell(l.w1.toString(), PdfBuilder.Align.RIGHT),
+                    PdfBuilder.Cell(l.h1.toString(), PdfBuilder.Align.RIGHT),
+                    PdfBuilder.Cell(l.w2.toString(), PdfBuilder.Align.RIGHT),
+                    PdfBuilder.Cell(l.h2.toString(), PdfBuilder.Align.RIGHT),
+                    PdfBuilder.Cell(l.qty.toString(), PdfBuilder.Align.CENTER),
+                    PdfBuilder.Cell(num3(SqmCalc.panel(l.w1, l.h1)), PdfBuilder.Align.RIGHT),
+                    PdfBuilder.Cell(num3(SqmCalc.total(l.w1, l.h1, l.qty)), PdfBuilder.Align.RIGHT, bold = true),
+                )
+            }
+            b.table(
+                weights = listOf(7f, 34f, 11f, 11f, 11f, 11f, 12f, 13f, 16f),
+                aligns = listOf(PdfBuilder.Align.CENTER, PdfBuilder.Align.LEFT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.CENTER, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT),
+                headers = listOf("#", "GLASS REF / DESCRIPTION", "W1", "H1", "W2", "H2", "QTY", "SQM", "TOTAL SQM"),
+                rows = rows,
+                subtotalLabel = "SPEC SUB-TOTAL",
+                subtotalCells = mapOf(
+                    6 to PdfBuilder.Cell(gQty.toString(), PdfBuilder.Align.CENTER, bold = true),
+                    8 to PdfBuilder.Cell(num3(SqmCalc.round3(gSqm)), PdfBuilder.Align.RIGHT, bold = true),
+                ),
             )
         }
-        val (s1, _, pieces) = PiCalc.inquirySqm(inq.lines)
-        b.table(
-            weights = listOf(7f, 34f, 11f, 11f, 11f, 11f, 12f, 13f, 16f),
-            aligns = listOf(PdfBuilder.Align.CENTER, PdfBuilder.Align.LEFT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.CENTER, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT),
-            headers = listOf("#", "GLASS REF / DESCRIPTION", "W1", "H1", "W2", "H2", "QTY", "SQM", "TOTAL SQM"),
-            rows = rows,
-            subtotalLabel = "SPEC SUB-TOTAL",
-            subtotalCells = mapOf(
-                6 to PdfBuilder.Cell(pieces.toString(), PdfBuilder.Align.CENTER, bold = true),
-                8 to PdfBuilder.Cell(num3(s1), PdfBuilder.Align.RIGHT, bold = true),
-            ),
-        )
+        val pieces = grandQty
+        val s1 = SqmCalc.round3(grandSqm)
         b.grandBand("TOTAL SCOPE   •   QTY: $pieces   •   TOTAL SQM: ${num3(s1)}", "", "")
         if (inq.notes.isNotBlank()) b.termsPanel("NOTES", inq.notes, "")
         if (inq.convertedPiNumber.isNotBlank()) {
@@ -1264,6 +1281,147 @@ fun proformaPdfBytes(pi: ProformaInvoice, companyName: String = "", companyLocat
             preparedDept = "",
             statusText = pi.status,
             statusColor = docStatusColor(pi.status),
+        )
+        val bytes = b.finish()
+        return bytes to b.pagesStarted
+    }
+    val (_, count) = render(0)
+    val (bytes, _) = render(count)
+    return bytes
+}
+
+
+/** A4 professional Local Purchase Order (raised from a confirmed PI). */
+fun lpoPdfBytes(
+    lpo: LocalPurchaseOrder,
+    companyName: String = "",
+    companyLocation: String = "",
+    companyTrn: String = "",
+): ByteArray {
+    fun render(totalPages: Int): Pair<ByteArray, Int> {
+        val b = PdfBuilder("Local Purchase Order", lpo.number, companyName.ifBlank { "ProGlass" }, totalPages)
+        val cur = lpo.currency.ifBlank { "AED" }
+        b.letterhead(companyLocation, companyTrn, fmtDocDate(lpo.date))
+        b.infoCards(
+            "SUPPLIER",
+            listOf(
+                "COMPANY NAME" to lpo.supplierName,
+                "LOCATION" to lpo.supplierLocation,
+                "ATTENTION" to lpo.supplierContact,
+                "TRN/VAT Number:" to lpo.supplierTrn,
+            ),
+            "BUYER",
+            listOf(
+                "COMPANY NAME" to lpo.buyerCompany,
+                "BUYER NAME" to lpo.buyerName,
+                "CONTACT PHONE" to lpo.buyerPhone,
+                "EMAIL" to lpo.buyerEmail,
+                "TRN/VAT Number:" to lpo.buyerTrn,
+            ),
+        )
+        b.hairline()
+
+        val pi = LpoCalc.asPi(lpo)
+        val metrics = PiCalc.metrics(pi)
+        val totals = PiCalc.totals(pi)
+        var grandQty = 0
+        var grandSqm = 0.0
+        var grandValue = 0.0
+        lpo.sections.forEachIndexed { gi, sec ->
+            val groupLines = lpo.lines.filter { it.isValid && it.groupIndex == gi }
+            b.banner("Specification ${gi + 1}: ${sec.displaySpecLabel.ifBlank { sec.name }}")
+            val rows = groupLines.mapIndexed { i, l ->
+                val tot = ManualPricing.lineValue(l)
+                listOf(
+                    PdfBuilder.Cell((i + 1).toString(), PdfBuilder.Align.CENTER),
+                    PdfBuilder.Cell(l.glassRef.ifBlank { "—" }),
+                    PdfBuilder.Cell(l.w1.toString(), PdfBuilder.Align.RIGHT),
+                    PdfBuilder.Cell(l.h1.toString(), PdfBuilder.Align.RIGHT),
+                    PdfBuilder.Cell(l.w2.toString(), PdfBuilder.Align.RIGHT),
+                    PdfBuilder.Cell(l.h2.toString(), PdfBuilder.Align.RIGHT),
+                    PdfBuilder.Cell(l.qty.toString(), PdfBuilder.Align.CENTER),
+                    PdfBuilder.Cell(num3(SqmCalc.panel(l.w1, l.h1)), PdfBuilder.Align.RIGHT),
+                    PdfBuilder.Cell(num3(SqmCalc.total(l.w1, l.h1, l.qty)), PdfBuilder.Align.RIGHT),
+                    PdfBuilder.Cell(num(l.price), PdfBuilder.Align.RIGHT),
+                    PdfBuilder.Cell(num(tot), PdfBuilder.Align.RIGHT, bold = true),
+                )
+            }
+            val gQty = groupLines.sumOf { it.qty }
+            val gSqm = groupLines.sumOf { SqmCalc.total(it.w1, it.h1, it.qty) }
+            val gVal = groupLines.sumOf { ManualPricing.lineValue(it) }
+            grandQty += gQty; grandSqm += gSqm; grandValue += gVal
+            b.table(
+                weights = listOf(7f, 32f, 10f, 10f, 10f, 10f, 11f, 12f, 15f, 14f, 16f),
+                aligns = listOf(PdfBuilder.Align.CENTER, PdfBuilder.Align.LEFT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.CENTER, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT, PdfBuilder.Align.RIGHT),
+                headers = listOf("#", "GLASS REF / DESCRIPTION", "W1", "H1", "W2", "H2", "QTY", "SQM", "TOTAL SQM", "RATE ($cur)", "VALUE ($cur)"),
+                rows = rows,
+                subtotalLabel = "SPEC SUB-TOTAL",
+                subtotalCells = mapOf(
+                    6 to PdfBuilder.Cell(gQty.toString(), PdfBuilder.Align.CENTER, bold = true),
+                    8 to PdfBuilder.Cell(num3(SqmCalc.round3(gSqm)), PdfBuilder.Align.RIGHT, bold = true),
+                    10 to PdfBuilder.Cell(num(Money.round(gVal)), PdfBuilder.Align.RIGHT, bold = true, color = Color.parseColor("#047857")),
+                ),
+            )
+        }
+        b.grandBand(
+            "GRAND SPEC TOTAL   •   ${lpo.sections.size} Specs   •   QTY: $grandQty   •   TOTAL SQM: ${num3(SqmCalc.round3(grandSqm))}",
+            "VALUE: $cur",
+            num(Money.round(grandValue)),
+        )
+
+        val chargeRows = mutableListOf<PdfChargeRow>()
+        lpo.charges.filter { it.enabled }.forEach { c ->
+            val tpl = proglass.model.ChargeTemplates.byKey(c.key)
+            val qty = PiCalc.chargeQty(c, metrics)
+            val qtyLabel = when {
+                c.key == "DELIVERY" -> "1 TRIP"
+                c.key == "WASTAGE" -> "${fmtPct(c.rate)}%"
+                else -> "${fmtQty(qty)} ${tpl.unit.name}"
+            }
+            val rateLabel = if (c.key == "WASTAGE") "—" else num(c.rate)
+            chargeRows += PdfChargeRow(tpl.name, qtyLabel, rateLabel, num(PiCalc.chargeAmount(c, metrics)))
+        }
+        lpo.customCharges.forEach { c -> chargeRows += PdfChargeRow(c.name, "1", num(c.amount), num(c.amount)) }
+        if (chargeRows.isNotEmpty()) {
+            b.chargesPanel(
+                "SUPPLEMENTARY / FABRICATION OTHER CHARGES",
+                chargeRows,
+                "OTHER CHARGES SUBTOTAL",
+                "${num(totals.otherCharges)} $cur",
+            )
+        }
+
+        b.summaryWaterfall(
+            topRows = listOf(
+                "Glass Materials Total:" to "${num(totals.glassValue)} $cur",
+                "Other Processing/Delivery Total:" to "${num(totals.otherCharges)} $cur",
+            ),
+            netLabel = "Estimated Net Subtotal:",
+            netValue = "${num(totals.taxable)} $cur",
+            discountText = if (totals.discountAmount > 0) "- ${num(totals.discountAmount)} $cur" else null,
+            taxLabel = if (lpo.taxPercent > 0) "Standard VAT (${fmtPct(lpo.taxPercent)}%):" else null,
+            taxValue = "${num(totals.taxAmount)} $cur",
+            grandLabel = if (lpo.taxPercent > 0) "TOTAL EST VALUE (VAT INC):" else "TOTAL EST VALUE:",
+            grandValue = "${num(totals.grandTotal)} $cur",
+        )
+
+        val refLine = listOfNotNull(
+            lpo.piNumber.ifBlank { null }?.let { "Against proforma $it" },
+            lpo.inquiryNumber.ifBlank { null }?.let { "Inquiry $it" },
+            lpo.projectName.ifBlank { null },
+        ).joinToString("  ·  ")
+        if (refLine.isNotBlank()) b.paragraph(refLine, size = 8.5f, italic = true)
+        b.termsPanel("TERMS & CONDITIONS", lpo.terms.ifBlank { LPO_DEFAULT_TERMS }, "No terms configured.")
+        if (lpo.notes.isNotBlank()) {
+            b.paragraph(lpo.notes, size = 8.5f, color = Color.parseColor("#6B7280"), italic = true)
+        }
+        b.signatureSection(
+            preparedName = lpo.preparedBy.ifBlank { lpo.buyerName },
+            preparedDept = lpo.buyerCompany,
+            statusText = lpo.status,
+            statusColor = docStatusColor(lpo.status),
+            rightTitle = "SUPPLIER ACKNOWLEDGEMENT",
+            rightCaption = "Company Stamp & Signature",
         )
         val bytes = b.finish()
         return bytes to b.pagesStarted

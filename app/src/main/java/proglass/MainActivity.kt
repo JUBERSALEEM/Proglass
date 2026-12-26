@@ -44,6 +44,12 @@ sealed interface Screen {
     data object Terms : Screen
     data object Privacy : Screen
     data object Licenses : Screen
+    data object Profile : Screen
+    data object Companies : Screen
+    data class CompanyDetail(val id: String) : Screen
+    data class CompanyEditor(val id: String?) : Screen
+    data object LpoList : Screen
+    data class LpoEditor(val id: String?) : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -92,6 +98,9 @@ private fun AppRoot() {
                 onNewProforma = { push(Screen.ProformaEditor(null)) },
                 onOpenOptimizer = { push(Screen.Optimize) },
                 onOpenAbout = { push(Screen.About) },
+                onOpenCompanies = { push(Screen.Companies) },
+                onOpenLpos = { push(Screen.LpoList) },
+                onOpenProfile = { push(Screen.Profile) },
             )
             Screen.InquiryList -> InquiryListScreen(
                 store = store, onBack = { pop() },
@@ -113,6 +122,7 @@ private fun AppRoot() {
             is Screen.ProformaEditor -> ProformaEditorScreen(
                 store = store, proformaId = s.id, onBack = { pop() },
                 onOpenOptimizer = { push(Screen.Optimize) },
+                onOpenLpo = { push(Screen.LpoEditor(it)) },
             )
             Screen.Optimize -> OptimizationScreen(store = store, onBack = { pop() })
             Screen.About -> AboutScreen(
@@ -124,6 +134,25 @@ private fun AppRoot() {
             Screen.Terms -> TermsScreen(onBack = { pop() })
             Screen.Privacy -> PrivacyScreen(onBack = { pop() })
             Screen.Licenses -> LicensesScreen(onBack = { pop() })
+            Screen.Profile -> ProfileScreen(store = store, onBack = { pop() })
+            Screen.Companies -> CompanyListScreen(
+                store = store, onBack = { pop() },
+                onOpen = { push(Screen.CompanyDetail(it)) },
+                onNew = { push(Screen.CompanyEditor(null)) },
+            )
+            is Screen.CompanyDetail -> CompanyDetailScreen(
+                store = store, companyId = s.id, onBack = { pop() },
+                onEdit = { push(Screen.CompanyEditor(it)) },
+                onOpenInquiry = { push(Screen.InquiryEditor(it)) },
+                onOpenPi = { push(Screen.ProformaEditor(it)) },
+                onOpenLpo = { push(Screen.LpoEditor(it)) },
+            )
+            is Screen.CompanyEditor -> CompanyEditorScreen(store = store, companyId = s.id, onBack = { pop() })
+            Screen.LpoList -> LpoListScreen(
+                store = store, onBack = { pop() },
+                onOpen = { push(Screen.LpoEditor(it)) },
+            )
+            is Screen.LpoEditor -> LpoEditorScreen(store = store, lpoId = s.id, onBack = { pop() })
         }
     }
 

@@ -62,6 +62,7 @@ import proglass.core.num3
 import proglass.model.GlassLine
 import proglass.model.Inquiry
 import proglass.model.InquiryStatuses
+import proglass.model.SpecSection
 import proglass.model.ValidationLimits
 import kotlinx.coroutines.launch
 
@@ -183,6 +184,12 @@ fun InquiryEditorScreen(
             if (src.isEmpty()) add(GlassLine()) else addAll(src)
         }
     }
+    var companyId by remember { mutableStateOf(original?.companyId.orEmpty()) }
+    val specs = remember(inquiryId) {
+        mutableStateListOf<SpecSection>().apply {
+            addAll(original?.specs?.takeIf { it.isNotEmpty() } ?: listOf(SpecSection()))
+        }
+    }
 
     fun snapshot(id: String = savedId ?: ""): Inquiry = Inquiry(
         id = id, number = number, reference = reference,
@@ -192,6 +199,8 @@ fun InquiryEditorScreen(
         status = InquiryStatuses.normalize(status), priority = priority,
         notes = notes, receivedAt = receivedAt.ifBlank { todayStr() },
         convertedPiNumber = original?.convertedPiNumber.orEmpty(),
+        companyId = companyId,
+        specs = specs.toList(),
         lines = lines.toList(),
     )
 
@@ -230,8 +239,8 @@ fun InquiryEditorScreen(
         }
     ) { padding ->
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding).padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding).padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             GlassCard {
                 SectionTitle("Inquiry details")
@@ -241,6 +250,14 @@ fun InquiryEditorScreen(
                 ProField("Reference", reference, { reference = it })
                 Spacer(Modifier.height(8.dp))
                 ProField("Customer *", customer, { customer = it })
+                Spacer(Modifier.height(6.dp))
+                CompanyPickerRow(store.companies, companyId) { company ->
+                    companyId = company?.id.orEmpty()
+                    if (company != null) {
+                        customer = company.name
+                        location = company.location
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 ProField("Customer location", location, { location = it })
                 Spacer(Modifier.height(8.dp))
@@ -268,46 +285,83 @@ fun InquiryEditorScreen(
                 }
             }
 
-            GlassCard {
-                SectionTitle("Glass sizes — scope of supply")
-                Text(
-                    "Prices are not captured on inquiries. SQM and Total SQM are calculated automatically (0.5 m² minimum per panel, pane 1).",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Glass sizes are grouped under specifications — each specification heading prints on the inquiry PDF. " +
+                    "Prices are never captured on inquiries; SQM and Total SQM calculate automatically (0.5 m² minimum per panel, pane 1).",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            specs.toList().forEachIndexed { specIdx, sec ->
+                val specLineIndexes = lines.mapIndexed { i, l -> i to l }.filter { it.second.groupIndex == specIdx }
+                GlassCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Specification ${specIdx + 1}",
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        if (specs.size > 1) {
+                            IconButton(onClick = {
+                                specs.removeAt(specIdx)
+                                val kept = lines.mapNotNull { l ->
+                                    when {
+                                        l.groupIndex == specIdx -> null
+                                        l.groupIndex > specIdx -> l.copy(groupIndex = l.groupIndex - 1)
+                                        else -> l
+                                    }
+                                }
+                                lines.clear()
+                                lines.addAll(if (kept.isEmpty()) listOf(GlassLine()) else kept)
+                            }) {
+                                Icon(Icons.Filled.Delete, "Remove specification", tint = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ProField("Spec name", sec.name, { specs[specIdx] = sec.copy(name = it) }, Modifier.weight(1f))
+                        ProField("Spec label (optional)", sec.specLabel, { specs[specIdx] = sec.copy(specLabel = it) }, Modifier.weight(1f))
+                    }
+                    if (sec.generatedSpecLabel.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            sec.displaySpecLabel,
+                            style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
                     ImportButton(
-                        label = "Import Excel/CSV sizes",
+                        label = "Import Excel/CSV sizes into Specification ${specIdx + 1}",
                         onRows = { rows, kind ->
-                            val res = LineImport.fromRows(rows)
+                            val res = LineImport.fromRows(rows, specIdx)
                             if (res.lines.isEmpty()) {
                                 message = "No valid glass-size rows found in that $kind file (need GlassRef, W1, H1, W2, H2, Qty)."
                             } else {
-                                val existing = lines.filter { !it.isEmpty }
-                                lines.clear()
-                                lines.addAll(existing + res.lines)
-                                message = "Imported ${res.imported} rows from $kind file" +
+                                lines.addAll(res.lines)
+                                message = "Imported ${res.imported} rows into Specification ${specIdx + 1} from $kind file" +
                                     (if (res.skipped > 0) " (${res.skipped} invalid rows skipped)" else "") +
                                     ". SQM calculated automatically."
                             }
                         },
                         onMessage = { message = it },
                     )
-                    OutlinedButton(onClick = {
-                        // Aligns the editor with the downloadable template columns.
-                        message = "Import columns: GlassRef, W1, H1, W2, H2, Qty. SQM/Total SQM columns in the file are ignored and recalculated."
-                    }) { Text("Import format") }
+                }
+                specLineIndexes.forEach { (lineIdx, line) ->
+                    LineItemEditor(
+                        line = line,
+                        onChange = { updated -> lines[lineIdx] = updated },
+                        onDelete = { lines.removeAt(lineIdx) },
+                    )
+                }
+                AddLineButton("Add glass line to Specification ${specIdx + 1}") {
+                    lines.add(GlassLine(groupIndex = specIdx, sort = lines.size))
                 }
             }
-
-            lines.toList().forEachIndexed { index, line ->
-                LineItemEditor(
-                    line = line,
-                    onChange = { updated -> lines[index] = updated },
-                    onDelete = { lines.removeAt(index) },
-                )
+            AddLineButton("Add specification") {
+                specs.add(SpecSection(name = "Spec ${specs.size + 1}"))
             }
-            AddLineButton("Add glass line") { lines.add(GlassLine(sort = lines.size)) }
 
             GlassCard {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -367,6 +421,7 @@ fun InquiryEditorScreen(
                     preparedBy = preparedBy,
                     status = status,
                     priority = priority,
+                    specs = specs.toList(),
                     lines = lines.toList(),
                     convertedPi = original?.convertedPiNumber.orEmpty(),
                 )
@@ -385,7 +440,7 @@ fun InquiryEditorScreen(
                     baseName = number.ifBlank { "Inquiry" },
                     xlsx = { XlsxIo.write(listOf(XlsxIo.Sheet("Inquiry", rows))) },
                     csv = { rows },
-                    pdf = { inquiryPdfBytes(snap, store.companyName, store.companyLocation, store.companyTrn) },
+                    pdf = { val (n, l, tr) = letterheadOf(store); inquiryPdfBytes(snap, n, l, tr, store.companyById(companyId)?.name.orEmpty()) },
                 )
                 Text(
                     "Tip: reuse the Excel export as an import template — SQM columns are ignored on import and recalculated.",
@@ -429,6 +484,7 @@ fun InquiryDocumentPreview(
     preparedBy: String,
     status: String,
     priority: String,
+    specs: List<SpecSection>,
     lines: List<GlassLine>,
     convertedPi: String,
 ) {
@@ -495,46 +551,54 @@ fun InquiryDocumentPreview(
         )
         DocPaperBorder()
 
-        DocSectionBanner("Specification 1: ${project.ifBlank { "Scope of Supply" }}")
-        Column(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().background(DocAccent)) {
-                docCell("#", Modifier.width(22.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.Center)
-                docCell("GLASS REF", Modifier.weight(1.5f), bold = true, color = Color.White)
-                docCell("W1", Modifier.width(34.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
-                docCell("H1", Modifier.width(34.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
-                docCell("W2", Modifier.width(34.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
-                docCell("H2", Modifier.width(34.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
-                docCell("QTY", Modifier.width(36.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.Center)
-                docCell("SQM", Modifier.width(52.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
-                docCell("TOTAL SQM", Modifier.width(64.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
-            }
-            if (valid.isEmpty()) {
-                Text(
-                    "No glass lines in this inquiry yet.",
-                    Modifier.padding(8.dp),
-                    style = MaterialTheme.typography.bodySmall, color = DocMuted,
-                )
-            }
-            valid.forEachIndexed { i, l ->
-                Row(Modifier.fillMaxWidth().background(if (i % 2 == 1) DocSurface else Color.White)) {
-                    docCell((i + 1).toString(), Modifier.width(22.dp), align = androidx.compose.ui.text.style.TextAlign.Center)
-                    docCell(l.glassRef.ifBlank { "—" }, Modifier.weight(1.5f))
-                    docCell(l.w1.toString(), Modifier.width(34.dp), align = androidx.compose.ui.text.style.TextAlign.End)
-                    docCell(l.h1.toString(), Modifier.width(34.dp), align = androidx.compose.ui.text.style.TextAlign.End)
-                    docCell(l.w2.toString(), Modifier.width(34.dp), align = androidx.compose.ui.text.style.TextAlign.End)
-                    docCell(l.h2.toString(), Modifier.width(34.dp), align = androidx.compose.ui.text.style.TextAlign.End)
-                    docCell(l.qty.toString(), Modifier.width(36.dp), align = androidx.compose.ui.text.style.TextAlign.Center)
-                    docCell(num3(SqmCalc.panel(l.w1, l.h1)), Modifier.width(52.dp), align = androidx.compose.ui.text.style.TextAlign.End)
-                    docCell(num3(SqmCalc.total(l.w1, l.h1, l.qty)), Modifier.width(64.dp), bold = true, align = androidx.compose.ui.text.style.TextAlign.End)
+        val specList = specs.ifEmpty { listOf(SpecSection()) }
+        specList.forEachIndexed { gi, sec ->
+            val groupLines = lines.filter { it.isValid && it.groupIndex == gi }
+            val gQty = groupLines.sumOf { it.qty }
+            val gSqm = groupLines.sumOf { SqmCalc.total(it.w1, it.h1, it.qty) }
+            val heading = sec.displaySpecLabel.ifBlank { sec.name }.ifBlank { project.ifBlank { "Scope of Supply" } }
+            DocSectionBanner("Specification ${gi + 1}: $heading")
+            Column(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().background(DocAccent)) {
+                    docCell("#", Modifier.width(22.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.Center)
+                    docCell("GLASS REF", Modifier.weight(1.5f), bold = true, color = Color.White)
+                    docCell("W1", Modifier.width(34.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
+                    docCell("H1", Modifier.width(34.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
+                    docCell("W2", Modifier.width(34.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
+                    docCell("H2", Modifier.width(34.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
+                    docCell("QTY", Modifier.width(36.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.Center)
+                    docCell("SQM", Modifier.width(52.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
+                    docCell("TOTAL SQM", Modifier.width(64.dp), bold = true, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.End)
                 }
-                DocPaperBorder()
+                if (groupLines.isEmpty()) {
+                    Text(
+                        "No glass lines in this specification yet.",
+                        Modifier.padding(8.dp),
+                        style = MaterialTheme.typography.bodySmall, color = DocMuted,
+                    )
+                }
+                groupLines.forEachIndexed { i, l ->
+                    Row(Modifier.fillMaxWidth().background(if (i % 2 == 1) DocSurface else Color.White)) {
+                        docCell((i + 1).toString(), Modifier.width(22.dp), align = androidx.compose.ui.text.style.TextAlign.Center)
+                        docCell(l.glassRef.ifBlank { "—" }, Modifier.weight(1.5f))
+                        docCell(l.w1.toString(), Modifier.width(34.dp), align = androidx.compose.ui.text.style.TextAlign.End)
+                        docCell(l.h1.toString(), Modifier.width(34.dp), align = androidx.compose.ui.text.style.TextAlign.End)
+                        docCell(l.w2.toString(), Modifier.width(34.dp), align = androidx.compose.ui.text.style.TextAlign.End)
+                        docCell(l.h2.toString(), Modifier.width(34.dp), align = androidx.compose.ui.text.style.TextAlign.End)
+                        docCell(l.qty.toString(), Modifier.width(36.dp), align = androidx.compose.ui.text.style.TextAlign.Center)
+                        docCell(num3(SqmCalc.panel(l.w1, l.h1)), Modifier.width(52.dp), align = androidx.compose.ui.text.style.TextAlign.End)
+                        docCell(num3(SqmCalc.total(l.w1, l.h1, l.qty)), Modifier.width(64.dp), bold = true, align = androidx.compose.ui.text.style.TextAlign.End)
+                    }
+                    DocPaperBorder()
+                }
+                Row(Modifier.fillMaxWidth().background(DocSurface)) {
+                    docCell("SPEC SUB-TOTAL", Modifier.weight(1f), bold = true, color = DocAccent)
+                    docCell(gQty.toString(), Modifier.width(36.dp), bold = true, align = androidx.compose.ui.text.style.TextAlign.Center)
+                    docCell("", Modifier.width(52.dp))
+                    docCell(num3(SqmCalc.round3(gSqm)), Modifier.width(64.dp), bold = true, align = androidx.compose.ui.text.style.TextAlign.End)
+                }
             }
-            Row(Modifier.fillMaxWidth().background(DocSurface)) {
-                docCell("SPEC SUB-TOTAL", Modifier.weight(1f), bold = true, color = DocAccent)
-                docCell(totalPieces.toString(), Modifier.width(36.dp), bold = true, align = androidx.compose.ui.text.style.TextAlign.Center)
-                docCell("", Modifier.width(52.dp))
-                docCell(num3(totalS1), Modifier.width(64.dp), bold = true, align = androidx.compose.ui.text.style.TextAlign.End)
-            }
+            Spacer(Modifier.height(2.dp))
         }
 
         Row(

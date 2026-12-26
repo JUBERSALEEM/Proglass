@@ -71,6 +71,8 @@ import proglass.model.CustomCharge
 import proglass.model.GlassLine
 import proglass.model.GlassTypes
 import proglass.model.PiStatuses
+import proglass.model.PiTypes
+import proglass.model.Company
 import proglass.model.SpecSection
 import proglass.model.ProformaInvoice
 import proglass.model.ValidationLimits
@@ -103,7 +105,7 @@ fun ProformaListScreen(
         },
         floatingActionButton = { FloatingActionButton(onClick = onNew) { Icon(Icons.Filled.Add, "New proforma") } },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 14.dp)) {
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 10.dp)) {
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
                 label = { Text("Search customer, project, number…") },
@@ -165,6 +167,7 @@ fun ProformaEditorScreen(
     proformaId: String?,
     onBack: () -> Unit,
     onOpenOptimizer: () -> Unit,
+    onOpenLpo: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val original = remember(proformaId) { store.proformas.firstOrNull { it.id == proformaId } }
@@ -179,6 +182,8 @@ fun ProformaEditorScreen(
     var validityDays by remember { mutableStateOf(original?.validityDays ?: 30) }
     var status by remember { mutableStateOf(original?.status ?: "Draft") }
     var currency by remember { mutableStateOf(original?.currency ?: store.currency) }
+    var companyId by remember { mutableStateOf(original?.companyId.orEmpty()) }
+    var piType by remember { mutableStateOf(PiTypes.normalize(original?.piType)) }
     var discountPercent by remember { mutableStateOf(original?.discountPercent ?: 0.0) }
     var taxPercent by remember { mutableStateOf(original?.taxPercent ?: store.defaultTaxPercent) }
     var notes by remember { mutableStateOf(original?.notes.orEmpty()) }
@@ -216,6 +221,7 @@ fun ProformaEditorScreen(
         sections = sections.toList(), lines = lines.toList(),
         charges = charges.toList(), customCharges = customs.toList(),
         inquiryId = original?.inquiryId.orEmpty(), inquiryNumber = original?.inquiryNumber.orEmpty(),
+        companyId = companyId, piType = piType,
     )
 
     fun doSave() {
@@ -258,7 +264,7 @@ fun ProformaEditorScreen(
                     val selected = step == i
                     OutlinedButton(
                         onClick = { step = i },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).height(38.dp),
                         colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
                             containerColor = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent,
                         ),
@@ -269,7 +275,7 @@ fun ProformaEditorScreen(
 
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 when (step) {
                     0 -> Step4SpecGenerator(
@@ -353,6 +359,32 @@ fun ProformaEditorScreen(
                         companyName = store.companyName,
                         companyLocation = store.companyLocation,
                         companyTrn = store.companyTrn,
+                        companies = store.companies,
+                        companyId = companyId,
+                        onCompany = { company ->
+                            companyId = company?.id.orEmpty()
+                            if (company != null) {
+                                customer = company.name
+                                location = company.location
+                            }
+                        },
+                        piType = piType, onPiType = { piType = it },
+                        onCreateLpo = {
+                            val draft = snapshot()
+                            val errs = ValidationLimits.validateProforma(draft)
+                            if (errs.isNotEmpty()) {
+                                message = errs.joinToString("\n")
+                                step = 3
+                            } else {
+                                scope.launch {
+                                    val saved = store.saveProforma(draft)
+                                    savedId = saved.id
+                                    number = saved.number
+                                    val lpo = store.createLpoFromPi(saved)
+                                    onOpenLpo(lpo.id)
+                                }
+                            }
+                        },
                         onSave = { doSave() },
                     )
                 }
@@ -392,7 +424,7 @@ fun ProformaEditorScreen(
                             )
                         },
                         csv = { proformaLinesRows(snap) },
-                        pdf = { proformaPdfBytes(snap, store.companyName, store.companyLocation, store.companyTrn) },
+                        pdf = { val (n, l, tr) = letterheadOf(store); proformaPdfBytes(snap, n, l, tr) },
                     )
                 }
                 Spacer(Modifier.height(28.dp))
@@ -751,6 +783,12 @@ private fun StepSummary(
     companyName: String = "",
     companyLocation: String = "",
     companyTrn: String = "",
+    companies: List<Company> = emptyList(),
+    companyId: String = "",
+    onCompany: (Company?) -> Unit = {},
+    piType: String = PiTypes.ISSUED,
+    onPiType: (String) -> Unit = {},
+    onCreateLpo: () -> Unit = {},
     onSave: () -> Unit,
 ) {
     val totals = PiCalc.totals(pi)
@@ -760,6 +798,8 @@ private fun StepSummary(
         ProField("Proforma No.", number, onNumber)
         Spacer(Modifier.height(8.dp))
         ProField("Customer *", customer, onCustomer)
+        Spacer(Modifier.height(6.dp))
+        CompanyPickerRow(companies, companyId, onCompany)
         Spacer(Modifier.height(8.dp))
         ProField("Customer location", location, onLocation)
         Spacer(Modifier.height(8.dp))
@@ -779,6 +819,16 @@ private fun StepSummary(
         Spacer(Modifier.height(10.dp))
         Text("Status", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
         ChipSelectRow(PiStatuses.ALL, status) { onStatus(it) }
+        Spacer(Modifier.height(8.dp))
+        Text("Proforma type", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+        ChipSelectRow(PiTypes.ALL, piType) { onPiType(it) }
+        Text(
+            if (piType == PiTypes.RECEIVED)
+                "Received: the glass company's PI recorded against our inquiry (enter their prices in Step 5). Convert to an LPO once confirmed."
+            else
+                "Issued: proforma issued by us to a customer.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DoubleField("Discount %", discountPercent, onDiscount, Modifier.weight(1f))
@@ -792,6 +842,16 @@ private fun StepSummary(
             Spacer(Modifier.height(6.dp))
             Text("Linked inquiry: ${pi.inquiryNumber}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
         }
+    }
+
+    GlassCard {
+        SectionTitle("Local Purchase Order (LPO)")
+        Text(
+            "Order confirmed? Convert this proforma into an LPO — a priced purchase order snapshot of Step 5 items and Step 6 charges, ready to send to the supplier with its own A4 PDF.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = onCreateLpo, modifier = Modifier.fillMaxWidth()) { Text("Create LPO from this Proforma") }
     }
 
     GlassCard {
@@ -893,7 +953,7 @@ fun docFmtDate(iso: String): String =
     }
 
 fun docStatusUiColor(status: String): Color = when (status.trim().lowercase()) {
-    "approved" -> DocSuccess
+    "approved", "confirmed" -> DocSuccess
     "sent" -> DocAccent
     "rejected" -> DocDanger
     "expired" -> DocWarning

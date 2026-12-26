@@ -8,7 +8,13 @@ import proglass.model.ChargeState
 import proglass.model.CustomCharge
 import proglass.model.GlassLine
 import proglass.model.GlassTypes
+import proglass.model.Company
+import proglass.model.CompanyTypes
 import proglass.model.Inquiry
+import proglass.model.LocalPurchaseOrder
+import proglass.model.LpoStatuses
+import proglass.model.PiTypes
+import proglass.model.UserProfile
 import proglass.model.SpecSection
 import proglass.model.ProformaInvoice
 import proglass.model.StockSheet
@@ -56,6 +62,12 @@ class AppStore(context: Context) {
         private set
     var loaded by mutableStateOf(false)
         private set
+    var companies by mutableStateOf<List<Company>>(emptyList())
+        private set
+    var lpos by mutableStateOf<List<LocalPurchaseOrder>>(emptyList())
+        private set
+    var userProfile by mutableStateOf(UserProfile())
+        private set
 
     suspend fun load() {
         withContext(Dispatchers.IO) {
@@ -75,6 +87,9 @@ class AppStore(context: Context) {
                     proformas = parseProformas(root.optJSONArray("proformas"))
                     stocks = parseStocks(root.optJSONArray("stocks"))
                     if (stocks.isEmpty()) stocks = defaultStocks()
+                    companies = parseCompanies(root.optJSONArray("companies"))
+                    lpos = parseLpos(root.optJSONArray("lpos"))
+                    userProfile = parseProfile(root.optJSONObject("userProfile"))
                 }.onFailure {
                     // Corrupt/legacy file: start clean rather than crash-loop.
                     seedDefaults()
@@ -94,6 +109,9 @@ class AppStore(context: Context) {
         companyName = ""
         companyLocation = ""
         companyTrn = ""
+        companies = emptyList()
+        lpos = emptyList()
+        userProfile = UserProfile()
     }
 
     fun defaultStocks(): List<StockSheet> = listOf(
@@ -114,6 +132,7 @@ class AppStore(context: Context) {
 
     fun nextInquiryNumber(): String = nextNumber("INQ", inquiries.map { it.number }, yearStr())
     fun nextProformaNumber(): String = nextNumber("PI", proformas.map { it.number }, yearStr())
+    fun nextLpoNumber(): String = nextNumber("LPO", lpos.map { it.number }, yearStr())
 
     // ── Inquiries ────────────────────────────────────────────────────────────
     suspend fun saveInquiry(inq: Inquiry): Inquiry {
@@ -125,6 +144,7 @@ class AppStore(context: Context) {
             lines = inq.lines.mapIndexed { i, l -> l.copy(sort = i) },
         )
         inquiries = inquiries.filter { it.id != saved.id } + saved
+        if (saved.companyId.isNotBlank()) touchCompany(saved.companyId)
         persist()
         return saved
     }
@@ -159,10 +179,12 @@ class AppStore(context: Context) {
             currency = currency,
             taxPercent = defaultTaxPercent,
             notes = inquiry.notes,
-            sections = listOf(SpecSection(name = "Spec 1")),
-            lines = inquiry.lines.map { it.copy(id = newId(), groupIndex = 0, price = 0.0) },
+            sections = inquiry.specs.ifEmpty { listOf(SpecSection()) }.map { it.copy(id = newId()) },
+            lines = inquiry.lines.map { it.copy(id = newId(), price = 0.0) },
             inquiryId = inquiry.id,
             inquiryNumber = inquiry.number,
+            companyId = inquiry.companyId,
+            piType = PiTypes.RECEIVED,
         )
         proformas = proformas + pi
         inquiries = inquiries.map {
@@ -181,6 +203,7 @@ class AppStore(context: Context) {
             lines = pi.lines.mapIndexed { i, l -> l.copy(sort = i) },
         )
         proformas = proformas.filter { it.id != saved.id } + saved
+        if (saved.companyId.isNotBlank()) touchCompany(saved.companyId)
         // keep the inquiry back-link fresh
         if (saved.inquiryId.isNotBlank()) {
             inquiries = inquiries.map {
@@ -222,6 +245,104 @@ class AppStore(context: Context) {
         persist()
     }
 
+    // ── Companies (saved master data) ──────────────────────────────────────
+    fun companyById(id: String): Company? = companies.firstOrNull { it.id == id }
+
+    suspend fun saveCompany(company: Company): Company {
+        val saved = company.copy(
+            name = company.name.trim(),
+            type = CompanyTypes.normalize(company.type),
+        )
+        companies = companies.filter { it.id != saved.id } + saved
+        persist()
+        return saved
+    }
+
+    suspend fun deleteCompany(id: String) {
+        companies = companies.filter { it.id != id }
+        persist()
+    }
+
+    /** Bump usage counters (reference SavedCompany behaviour) — no persist needed. */
+    private fun touchCompany(id: String) {
+        val now = System.currentTimeMillis()
+        companies = companies.map {
+            if (it.id == id) it.copy(usageCount = it.usageCount + 1, lastUsedAt = now) else it
+        }
+    }
+
+    // ── User profile ─────────────────────────────────────────────────────────
+    suspend fun setUserProfile(profile: UserProfile) {
+        userProfile = profile
+        persist()
+    }
+
+    // ── Local Purchase Orders ────────────────────────────────────────────────
+    suspend fun saveLpo(lpo: LocalPurchaseOrder): LocalPurchaseOrder {
+        val saved = lpo.copy(
+            number = lpo.number.ifBlank { nextLpoNumber() },
+            date = lpo.date.ifBlank { todayStr() },
+            status = LpoStatuses.normalize(lpo.status),
+            updatedAt = System.currentTimeMillis(),
+            lines = lpo.lines.mapIndexed { i, l -> l.copy(sort = i) },
+        )
+        lpos = lpos.filter { it.id != saved.id } + saved
+        if (saved.supplierCompanyId.isNotBlank()) touchCompany(saved.supplierCompanyId)
+        persist()
+        return saved
+    }
+
+    suspend fun deleteLpo(id: String) {
+        lpos = lpos.filter { it.id != id }
+        persist()
+    }
+
+    /**
+     * Create an LPO from a proforma invoice: a priced snapshot of the PI
+     * (Step 5 lines + Step 6 charges). Supplier comes from the PI's linked
+     * company (or its customer fields); buyer comes from My Profile.
+     * Used after the order is confirmed — the PI converts into an LPO.
+     */
+    suspend fun createLpoFromPi(pi: ProformaInvoice): LocalPurchaseOrder {
+        val company = companyById(pi.companyId)
+        val profile = userProfile
+        val lpo = LocalPurchaseOrder(
+            id = newId(),
+            number = nextLpoNumber(),
+            date = todayStr(),
+            status = "Draft",
+            currency = pi.currency.ifBlank { currency },
+            supplierCompanyId = pi.companyId,
+            supplierName = company?.name?.ifBlank { pi.customerName } ?: pi.customerName,
+            supplierLocation = company?.location?.ifBlank { pi.customerLocation } ?: pi.customerLocation,
+            supplierTrn = company?.trn.orEmpty(),
+            supplierContact = company?.contactPerson.orEmpty(),
+            buyerName = profile.name,
+            buyerCompany = profile.companyName,
+            buyerPhone = profile.phone,
+            buyerEmail = profile.email,
+            buyerTrn = profile.companyTrn,
+            piId = pi.id,
+            piNumber = pi.number,
+            inquiryNumber = pi.inquiryNumber,
+            projectName = pi.projectName,
+            projectDescription = pi.projectDescription,
+            preparedBy = profile.name.ifBlank { pi.salesmanName },
+            discountPercent = pi.discountPercent,
+            taxPercent = pi.taxPercent,
+            notes = pi.notes,
+            terms = proglass.model.LPO_DEFAULT_TERMS,
+            sections = pi.sections.map { it.copy(id = newId()) },
+            lines = pi.lines.map { it.copy(id = newId()) },
+            charges = pi.charges,
+            customCharges = pi.customCharges,
+        )
+        lpos = lpos + lpo
+        if (lpo.supplierCompanyId.isNotBlank()) touchCompany(lpo.supplierCompanyId)
+        persist()
+        return lpo
+    }
+
     suspend fun setTermsAccepted(accepted: Boolean) {
         termsAccepted = accepted
         persist()
@@ -259,6 +380,9 @@ class AppStore(context: Context) {
         root.put("inquiries", inquiriesJson(inquiries))
         root.put("proformas", proformasJson(proformas))
         root.put("stocks", stocksJson(stocks))
+        root.put("companies", companiesJson(companies))
+        root.put("lpos", lposJson(lpos))
+        root.put("userProfile", profileJson(userProfile))
         val tmp = File(file.parentFile, "proglass-store.tmp")
         tmp.writeText(root.toString())
         if (!tmp.renameTo(file)) {
@@ -290,6 +414,8 @@ class AppStore(context: Context) {
                     put("status", q.status); put("priority", q.priority); put("notes", q.notes)
                     put("receivedAt", q.receivedAt); put("updatedAt", q.updatedAt)
                     put("convertedPiNumber", q.convertedPiNumber)
+                    put("companyId", q.companyId)
+                    put("specs", sectionsJson(q.specs))
                     put("lines", linesJson(q.lines))
                 })
             }
@@ -337,6 +463,7 @@ class AppStore(context: Context) {
                         }
                     })
                     put("inquiryId", p.inquiryId); put("inquiryNumber", p.inquiryNumber)
+                    put("companyId", p.companyId); put("piType", p.piType)
                     put("updatedAt", p.updatedAt)
                 })
             }
@@ -353,6 +480,126 @@ class AppStore(context: Context) {
         }
 
         // ── JSON reading ─────────────────────────────────────────────────────
+        fun companiesJson(list: List<Company>): JSONArray = JSONArray().also { arr ->
+            list.forEach { c ->
+                arr.put(JSONObject().apply {
+                    put("id", c.id); put("name", c.name); put("type", c.type)
+                    put("contactPerson", c.contactPerson); put("phone", c.phone); put("email", c.email)
+                    put("location", c.location); put("trn", c.trn); put("notes", c.notes)
+                    put("usageCount", c.usageCount); put("lastUsedAt", c.lastUsedAt)
+                })
+            }
+        }
+
+        fun profileJson(p: UserProfile): JSONObject = JSONObject().apply {
+            put("name", p.name); put("phone", p.phone); put("email", p.email)
+            put("designation", p.designation); put("companyName", p.companyName)
+            put("companyLocation", p.companyLocation); put("companyTrn", p.companyTrn)
+            put("address", p.address)
+        }
+
+        fun lposJson(list: List<LocalPurchaseOrder>): JSONArray = JSONArray().also { arr ->
+            list.forEach { l ->
+                arr.put(JSONObject().apply {
+                    put("id", l.id); put("number", l.number); put("date", l.date)
+                    put("status", l.status); put("currency", l.currency)
+                    put("supplierCompanyId", l.supplierCompanyId); put("supplierName", l.supplierName)
+                    put("supplierLocation", l.supplierLocation); put("supplierTrn", l.supplierTrn)
+                    put("supplierContact", l.supplierContact)
+                    put("buyerName", l.buyerName); put("buyerCompany", l.buyerCompany)
+                    put("buyerPhone", l.buyerPhone); put("buyerEmail", l.buyerEmail); put("buyerTrn", l.buyerTrn)
+                    put("piId", l.piId); put("piNumber", l.piNumber); put("inquiryNumber", l.inquiryNumber)
+                    put("projectName", l.projectName); put("projectDescription", l.projectDescription)
+                    put("preparedBy", l.preparedBy)
+                    put("discountPercent", l.discountPercent); put("taxPercent", l.taxPercent)
+                    put("notes", l.notes); put("terms", l.terms)
+                    put("sections", sectionsJson(l.sections)); put("lines", linesJson(l.lines))
+                    put("charges", chargesJson(l.charges))
+                    put("customCharges", JSONArray().also { ca ->
+                        l.customCharges.forEach { c ->
+                            ca.put(JSONObject().apply {
+                                put("id", c.id); put("name", c.name); put("amount", c.amount); put("note", c.note)
+                            })
+                        }
+                    })
+                    put("createdAt", l.createdAt); put("updatedAt", l.updatedAt)
+                })
+            }
+        }
+
+        fun parseCompanies(arr: JSONArray?): List<Company> {
+            if (arr == null) return emptyList()
+            return (0 until arr.length()).map { i ->
+                val o = arr.optJSONObject(i) ?: JSONObject()
+                Company(
+                    id = o.optString("id").ifBlank { newId() },
+                    name = o.optString("name"),
+                    type = CompanyTypes.normalize(o.optString("type")),
+                    contactPerson = o.optString("contactPerson"),
+                    phone = o.optString("phone"),
+                    email = o.optString("email"),
+                    location = o.optString("location"),
+                    trn = o.optString("trn"),
+                    notes = o.optString("notes"),
+                    usageCount = o.optInt("usageCount"),
+                    lastUsedAt = o.optLong("lastUsedAt"),
+                )
+            }
+        }
+
+        fun parseProfile(o: JSONObject?): UserProfile {
+            if (o == null) return UserProfile()
+            return UserProfile(
+                name = o.optString("name"), phone = o.optString("phone"), email = o.optString("email"),
+                designation = o.optString("designation"), companyName = o.optString("companyName"),
+                companyLocation = o.optString("companyLocation"), companyTrn = o.optString("companyTrn"),
+                address = o.optString("address"),
+            )
+        }
+
+        fun parseLpos(arr: JSONArray?): List<LocalPurchaseOrder> {
+            if (arr == null) return emptyList()
+            return (0 until arr.length()).map { i ->
+                val o = arr.optJSONObject(i) ?: JSONObject()
+                val customs = o.optJSONArray("customCharges")
+                LocalPurchaseOrder(
+                    id = o.optString("id").ifBlank { newId() },
+                    number = o.optString("number"),
+                    date = o.optString("date"),
+                    status = LpoStatuses.normalize(o.optString("status")),
+                    currency = o.optString("currency", "AED"),
+                    supplierCompanyId = o.optString("supplierCompanyId"),
+                    supplierName = o.optString("supplierName"),
+                    supplierLocation = o.optString("supplierLocation"),
+                    supplierTrn = o.optString("supplierTrn"),
+                    supplierContact = o.optString("supplierContact"),
+                    buyerName = o.optString("buyerName"),
+                    buyerCompany = o.optString("buyerCompany"),
+                    buyerPhone = o.optString("buyerPhone"),
+                    buyerEmail = o.optString("buyerEmail"),
+                    buyerTrn = o.optString("buyerTrn"),
+                    piId = o.optString("piId"),
+                    piNumber = o.optString("piNumber"),
+                    inquiryNumber = o.optString("inquiryNumber"),
+                    projectName = o.optString("projectName"),
+                    projectDescription = o.optString("projectDescription"),
+                    preparedBy = o.optString("preparedBy"),
+                    discountPercent = o.optDouble("discountPercent", 0.0),
+                    taxPercent = o.optDouble("taxPercent", 5.0),
+                    notes = o.optString("notes"), terms = o.optString("terms"),
+                    sections = parseSections(o.optJSONArray("sections")),
+                    lines = parseLines(o.optJSONArray("lines")),
+                    charges = parseCharges(o.optJSONArray("charges")),
+                    customCharges = if (customs == null) emptyList() else (0 until customs.length()).map { j ->
+                        val c = customs.optJSONObject(j) ?: JSONObject()
+                        CustomCharge(c.optString("id").ifBlank { newId() }, c.optString("name"), c.optDouble("amount"), c.optString("note"))
+                    },
+                    createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                    updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
+                )
+            }
+        }
+
         fun parseLines(arr: JSONArray?): List<GlassLine> {
             if (arr == null) return emptyList()
             return (0 until arr.length()).map { i ->
@@ -389,6 +636,8 @@ class AppStore(context: Context) {
                     receivedAt = o.optString("receivedAt"),
                     updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
                     convertedPiNumber = o.optString("convertedPiNumber"),
+                    companyId = o.optString("companyId"),
+                    specs = parseSections(o.optJSONArray("specs")),
                     lines = parseLines(o.optJSONArray("lines")),
                 )
             }
@@ -460,6 +709,8 @@ class AppStore(context: Context) {
                     },
                     inquiryId = o.optString("inquiryId"),
                     inquiryNumber = o.optString("inquiryNumber"),
+                    companyId = o.optString("companyId"),
+                    piType = PiTypes.normalize(o.optString("piType")),
                     updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
                 )
             }

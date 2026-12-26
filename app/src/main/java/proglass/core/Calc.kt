@@ -4,6 +4,7 @@ import proglass.model.ChargeState
 import proglass.model.ChargeTemplates
 import proglass.model.ChargeUnit
 import proglass.model.GlassLine
+import proglass.model.LocalPurchaseOrder
 import proglass.model.SpecSection
 import proglass.model.ProformaInvoice
 import java.math.BigDecimal
@@ -225,4 +226,36 @@ object PiCalc {
         }
         return Triple(SqmCalc.round3(s1), SqmCalc.round3(s2), pieces)
     }
+}
+
+/**
+ * LPO totals reuse the proforma engine: an LPO is a priced snapshot of a
+ * PI (Step 5 lines + Step 6 charges), so it converts to a throwaway
+ * [ProformaInvoice] and [PiCalc] does all the money maths.
+ */
+object LpoCalc {
+    fun asPi(lpo: LocalPurchaseOrder): ProformaInvoice = ProformaInvoice(
+        id = lpo.id,
+        number = lpo.number,
+        customerName = lpo.supplierName,
+        customerLocation = lpo.supplierLocation,
+        projectName = lpo.projectName,
+        projectDescription = lpo.projectDescription,
+        salesmanName = lpo.preparedBy,
+        date = lpo.date,
+        status = lpo.status,
+        currency = lpo.currency,
+        notes = lpo.notes,
+        terms = lpo.terms,
+        discountPercent = lpo.discountPercent,
+        taxPercent = lpo.taxPercent,
+        sections = lpo.sections.ifEmpty { listOf(SpecSection()) },
+        lines = lpo.lines,
+        charges = lpo.charges,
+        customCharges = lpo.customCharges,
+        inquiryNumber = lpo.inquiryNumber,
+    )
+
+    fun totals(lpo: LocalPurchaseOrder): PiCalc.Totals = PiCalc.totals(asPi(lpo))
+    fun metrics(lpo: LocalPurchaseOrder): PiMetrics = PiCalc.metrics(asPi(lpo))
 }
