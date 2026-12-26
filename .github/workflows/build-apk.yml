@@ -7,6 +7,7 @@ on:
     paths-ignore:
       - '**.md'
       - 'docs/**'
+      - '.github/**'
 
 permissions:
   contents: read
@@ -25,16 +26,32 @@ jobs:
           java-version: '17'
           cache: gradle
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Show Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME/platforms" 2>/dev/null || true
+          ls "$ANDROID_HOME/build-tools" 2>/dev/null || true
+          which sdkmanager || ls "$ANDROID_HOME/cmdline-tools/latest/bin" 2>/dev/null || true
 
       - name: Install Android SDK 35
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: |
+          SDKMANAGER="$(command -v sdkmanager || echo $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager)"
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0" || true
+          ls "$ANDROID_HOME/platforms"
 
       - name: Build debug APK
+        id: gradle
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          set +e
+          ./gradlew assembleDebug --stacktrace > gradle-output.log 2>&1
+          code=$?
+          tail -n 120 gradle-output.log
+          echo "gradle_exit=$code" >> "$GITHUB_OUTPUT"
+          grep -E "^e: |error:" gradle-output.log | head -40 | while IFS= read -r line; do echo "::error::$line"; done || true
+          tail -n 300 gradle-output.log >> "$GITHUB_STEP_SUMMARY"
+          exit $code
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
