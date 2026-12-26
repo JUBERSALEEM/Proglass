@@ -14,8 +14,8 @@ android {
         minSdk = 26
         // Play Store requires a recent target API (35 = Android 15).
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.3.0"
 
         vectorDrawables {
             useSupportLibrary = true

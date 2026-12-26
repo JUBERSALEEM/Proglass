@@ -12,6 +12,12 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -70,14 +76,27 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * Claymorphism card: a soft inflated piece floating on the board —
- * big radius, deep soft shadow, matte vertical gradient and a bright
- * top-left highlight wash. Compact 10dp padding for mobile density.
- */
+// ── Theme-aware surfaces ────────────────────────────────────────────────────
+// Two separate looks, never mixed: Business (flat Card) vs Clay (inflated
+// clay piece). GlassCard / field colours branch on LocalClayMode.
+
 @Composable
 fun GlassCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    if (!LocalClayMode.current) {
+        // BUSINESS: flat professional card.
+        Card(
+            modifier = modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = scheme.surface),
+            border = BorderStroke(1.dp, scheme.outline.copy(alpha = 0.55f)),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        ) {
+            Column(Modifier.padding(12.dp)) { content() }
+        }
+        return
+    }
+    // CLAY: soft inflated piece on the board.
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
     val shape = RoundedCornerShape(24.dp)
     val shadowTint = if (dark) Color.Black.copy(alpha = 0.5f) else Brand.ClayShadow.copy(alpha = 0.5f)
@@ -89,7 +108,6 @@ fun GlassCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
             .background(Brush.verticalGradient(listOf(scheme.surface, scheme.surfaceVariant)))
             .border(1.dp, scheme.outlineVariant.copy(alpha = 0.55f), shape),
     ) {
-        // Clay top-left highlight wash (drawn under the content).
         Box(
             Modifier.matchParentSize().background(
                 Brush.linearGradient(
@@ -101,18 +119,231 @@ fun GlassCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     }
 }
 
-/** Inset "pressed clay" well colours shared by every text field. */
+/** Field colours per theme: clay inset well (Clay) vs flat surface (Business). */
 @Composable
-fun clayFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-    cursorColor = MaterialTheme.colorScheme.primary,
-    focusedLabelColor = MaterialTheme.colorScheme.primary,
-    unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-)
+fun clayFieldColors() = if (!LocalClayMode.current) {
+    OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = MaterialTheme.colorScheme.surface,
+        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+        disabledContainerColor = MaterialTheme.colorScheme.surface,
+        focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+        disabledBorderColor = MaterialTheme.colorScheme.outline,
+        cursorColor = MaterialTheme.colorScheme.primary,
+        focusedLabelColor = MaterialTheme.colorScheme.primary,
+        unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        disabledTextColor = MaterialTheme.colorScheme.onSurface,
+        disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+} else {
+    OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+        disabledBorderColor = MaterialTheme.colorScheme.outlineVariant,
+        cursorColor = MaterialTheme.colorScheme.primary,
+        focusedLabelColor = MaterialTheme.colorScheme.primary,
+        unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        disabledTextColor = MaterialTheme.colorScheme.onSurface,
+        disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** Compact dropdown field (thickness / colour / spacer / currency …). */
+@Composable
+fun ClayDropdown(
+    label: String,
+    value: String,
+    options: List<String>,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier.heightIn(min = 48.dp).clickable { expanded = true }) {
+        OutlinedTextField(
+            value = value, onValueChange = {}, readOnly = true, enabled = false,
+            label = { Text(label, maxLines = 1) },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            colors = clayFieldColors(),
+            trailingIcon = { Icon(Icons.Filled.ArrowDropDown, "Select") },
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { opt ->
+                DropdownMenuItem(
+                    text = { Text(opt) },
+                    onClick = { onSelect(opt); expanded = false },
+                )
+            }
+        }
+    }
+}
+
+/** Currency picker over [proglass.model.Currencies] (INR ₹, USD $, EUR €, AED …). */
+@Composable
+fun CurrencyPicker(
+    label: String,
+    code: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val options = proglass.model.Currencies.ALL.map { it.label }
+    ClayDropdown(
+        label = label,
+        value = proglass.model.Currencies.label(code),
+        options = options,
+        onSelect = { sel -> onSelect(proglass.model.Currencies.normalize(sel.substringBefore(" "))) },
+        modifier = modifier,
+    )
+}
+
+/** Circular initials avatar used by the stylish document lists. */
+@Composable
+fun InitialsAvatar(name: String, tint: Color = MaterialTheme.colorScheme.primary) {
+    val initials = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(2)
+        .joinToString("") { it.first().uppercaseChar().toString() }.ifBlank { "?" }
+    Box(
+        Modifier.size(44.dp).clip(CircleShape).background(tint.copy(alpha = 0.16f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(initials, fontWeight = FontWeight.Bold, color = tint, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+// ── Shared Step-4 spec editor (used by Proforma Step 4 AND Inquiry specs) ───
+
+@Composable
+private fun PaneDropdowns(
+    label: String,
+    thicknessMm: Int,
+    color: String,
+    finish: String,
+    onChange: (Int, String, String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ClayDropdown(
+                label = "Thickness",
+                value = "${thicknessMm}mm",
+                options = proglass.model.GlassCatalog.THICKNESSES.map { "${it}mm" },
+                onSelect = { onChange(it.removeSuffix("mm").toIntOrNull() ?: thicknessMm, color, finish) },
+                modifier = Modifier.weight(0.85f),
+            )
+            ClayDropdown(
+                label = "Colour",
+                value = color,
+                options = proglass.model.GlassCatalog.COLORS,
+                onSelect = { onChange(thicknessMm, it, finish) },
+                modifier = Modifier.weight(1.1f),
+            )
+            ClayDropdown(
+                label = "Finish",
+                value = finish.ifBlank { "None" },
+                options = proglass.model.GlassCatalog.FINISHES,
+                onSelect = { onChange(thicknessMm, color, if (it == "None") "" else it) },
+                modifier = Modifier.weight(0.75f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SpacerDropdowns(sec: proglass.model.SpecSection, onChange: (proglass.model.SpecSection) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Spacer", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ClayDropdown(
+                label = "Spacer size",
+                value = "${sec.spacerSizeMm}mm",
+                options = proglass.model.GlassCatalog.SPACER_SIZES.map { "${it}mm" },
+                onSelect = { onChange(sec.copy(spacerSizeMm = it.removeSuffix("mm").toIntOrNull() ?: sec.spacerSizeMm)) },
+                modifier = Modifier.weight(1f),
+            )
+            ClayDropdown(
+                label = "Spacer type",
+                value = sec.spacerType,
+                options = proglass.model.GlassCatalog.SPACER_TYPES,
+                onSelect = { onChange(sec.copy(spacerType = it)) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+/**
+ * The full Step 4 spec generator: glass type, separate thickness/colour/
+ * finish dropdowns per pane, a separate spacer section (size + type) and
+ * interlayer dropdown. Shared verbatim by Proforma Step 4 and Inquiry specs.
+ */
+@Composable
+fun SpecBuildEditor(
+    sec: proglass.model.SpecSection,
+    onChange: (proglass.model.SpecSection) -> Unit,
+    showPerimeter: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Glass type", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+        ChipSelectRow(proglass.model.GlassTypes.ALL, sec.glassType) { onChange(sec.copy(glassType = it)) }
+
+        PaneDropdowns("Outer pane", sec.pane1ThicknessMm, sec.pane1Color, sec.pane1Finish) { th, col, fin ->
+            onChange(sec.copy(pane1ThicknessMm = th, pane1Color = col, pane1Finish = fin))
+        }
+        when (sec.glassType) {
+            proglass.model.GlassTypes.DGU -> {
+                SpacerDropdowns(sec, onChange)
+                PaneDropdowns("Inner pane", sec.pane2ThicknessMm, sec.pane2Color, sec.pane2Finish) { th, col, fin ->
+                    onChange(sec.copy(pane2ThicknessMm = th, pane2Color = col, pane2Finish = fin))
+                }
+            }
+            proglass.model.GlassTypes.LAM -> {
+                PaneDropdowns("Inner pane", sec.pane2ThicknessMm, sec.pane2Color, sec.pane2Finish) { th, col, fin ->
+                    onChange(sec.copy(pane2ThicknessMm = th, pane2Color = col, pane2Finish = fin))
+                }
+                ClayDropdown(
+                    label = "Interlayer",
+                    value = sec.interlayerType,
+                    options = proglass.model.GlassCatalog.INTERLAYERS,
+                    onSelect = { onChange(sec.copy(interlayerType = it)) },
+                )
+            }
+            proglass.model.GlassTypes.DGU_LAM -> {
+                SpacerDropdowns(sec, onChange)
+                PaneDropdowns("Laminated panes", sec.pane2ThicknessMm, sec.pane2Color, sec.pane2Finish) { th, col, fin ->
+                    onChange(sec.copy(pane2ThicknessMm = th, pane2Color = col, pane2Finish = fin))
+                }
+                ClayDropdown(
+                    label = "Interlayer",
+                    value = sec.interlayerType,
+                    options = proglass.model.GlassCatalog.INTERLAYERS,
+                    onSelect = { onChange(sec.copy(interlayerType = it)) },
+                )
+            }
+        }
+        ProField(
+            "Spec label override (optional — blank = generated)",
+            sec.specLabel, { onChange(sec.copy(specLabel = it)) },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Generated specification:", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                sec.displaySpecLabel.ifBlank { "—" },
+                style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        if (showPerimeter) {
+            IntField(
+                "Perimeter factor (LM — Step 6 linear-metre charges)",
+                sec.perimeterFactor, { onChange(sec.copy(perimeterFactor = it.coerceAtLeast(1))) },
+            )
+        }
+    }
+}
 
 /**
  * Saved-company picker: horizontally scrolling clay chips (None + every
@@ -269,20 +500,18 @@ fun ChipSelectRow(options: List<String>, selected: String, onSelect: (String) ->
 
 @Composable
 fun StatusChip(status: String) {
-    val color = when (status) {
-        "Confirmed", "Approved" -> Color(0xFF1B7A43)
-        "Cancelled", "Rejected" -> Color(0xFFB3261E)
-        "Hold", "Expired" -> Color(0xFF9A6B00)
-        "Sent" -> Brand.TealDark
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    val (bg, fg) = when (status.lowercase()) {
+        "approved", "confirmed", "delivered" -> Color(0xFFD9F2E8) to Color(0xFF047857)
+        "sent" -> Color(0xFFDCE9F7) to Color(0xFF0B2239)
+        "received", "prepared" -> Color(0xFFD3F0EB) to Color(0xFF0E8A7B)
+        "cancelled", "rejected" -> Color(0xFFFBE3E0) to Color(0xFFB3261E)
+        "hold", "expired" -> Color(0xFFFFF1CF) to Color(0xFF9A6B00)
+        else -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
     }
     Box(
-        Modifier.background(
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            shape = RoundedCornerShape(50),
-        ).padding(horizontal = 10.dp, vertical = 3.dp)
+        Modifier.background(bg, RoundedCornerShape(50)).padding(horizontal = 9.dp, vertical = 3.dp),
     ) {
-        Text(status, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = color)
+        Text(status, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1)
     }
 }
 

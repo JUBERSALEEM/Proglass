@@ -95,6 +95,57 @@ data class Inquiry(
     val lines: List<GlassLine> = emptyList(),
 )
 
+/** Standard glass catalogue options (Step 4 dropdowns). */
+object GlassCatalog {
+    /** Available sheet thicknesses (mm). */
+    val THICKNESSES = listOf(3, 4, 5, 6, 8, 10, 12, 15, 19, 25)
+    /** Glass colours, kept separate from thickness. */
+    val COLORS = listOf("Clear", "Ultra Clear", "Bronze", "Grey", "Blue Green", "Green", "Black", "White", "Frosted")
+    /** Spacer widths (mm). */
+    val SPACER_SIZES = listOf(6, 8, 9, 10, 12, 14, 15, 16, 18, 20, 22, 25)
+    /** Spacer families, kept separate from size. */
+    val SPACER_TYPES = listOf("Normal", "Black", "Warm Edge", "DPS")
+    /** Laminate interlayers. */
+    val INTERLAYERS = listOf("PVB", "SGP", "EVA")
+    /** Pane finishes (FT = fully tempered, HS = heat strengthened). */
+    val FINISHES = listOf("FT", "HS", "None")
+
+    fun paneBuild(thicknessMm: Int, color: String, finish: String): String =
+        listOf("${thicknessMm}mm", color.trim(), finish.trim()).filter { it.isNotBlank() }.joinToString(" ")
+}
+
+/** Supported invoice currencies shown by the currency picker (code, name, symbol). */
+data class CurrencyOption(val code: String, val name: String, val symbol: String) {
+    val label: String get() = "$code $symbol · $name"
+}
+
+object Currencies {
+    val ALL = listOf(
+        CurrencyOption("AED", "UAE Dirham", "د.إ"),
+        CurrencyOption("INR", "Indian Rupee", "₹"),
+        CurrencyOption("USD", "US Dollar", "$"),
+        CurrencyOption("EUR", "Euro", "€"),
+        CurrencyOption("GBP", "British Pound", "£"),
+        CurrencyOption("SAR", "Saudi Riyal", "﷼"),
+        CurrencyOption("KWD", "Kuwaiti Dinar", "د.ك"),
+        CurrencyOption("QAR", "Qatari Riyal", "﷼"),
+        CurrencyOption("OMR", "Omani Rial", "﷼"),
+        CurrencyOption("PKR", "Pakistani Rupee", "₨"),
+        CurrencyOption("BDT", "Bangladeshi Taka", "৳"),
+        CurrencyOption("LKR", "Sri Lankan Rupee", "Rs"),
+        CurrencyOption("EGP", "Egyptian Pound", "£"),
+        CurrencyOption("ZAR", "South African Rand", "R"),
+    )
+
+    fun byCode(code: String): CurrencyOption? = ALL.firstOrNull { it.code.equals(code.trim(), true) }
+    fun symbol(code: String): String = byCode(code)?.symbol ?: code.uppercase()
+    fun label(code: String): String = byCode(code)?.label ?: code.uppercase()
+    fun normalize(code: String?): String {
+        val t = code?.trim()?.uppercase().orEmpty()
+        return if (ALL.any { it.code == t }) t else t.ifBlank { "AED" }
+    }
+}
+
 /**
  * Step 4 "Spec Generator" section — one spec per Step 5 group. There is
  * NO per-SQM price calculation here any more: the pane builds below only
@@ -108,17 +159,34 @@ data class SpecSection(
     /** Manual label override; blank = use [generatedSpecLabel]. */
     val specLabel: String = "",
     val glassType: String = GlassTypes.SGU,
-    /** Outer / single pane build, e.g. "6mm Clear FT". */
-    val pane1Build: String = "6mm Clear FT",
-    /** Inner pane build (DGU/LAM) or laminated pane build (DGU+LAM). */
-    val pane2Build: String = "6mm Clear FT",
-    /** Air spacer for DGU / DGU+LAM, e.g. "12mm ASP". */
-    val spacer: String = "12mm ASP",
-    /** Interlayer for LAM / DGU+LAM, e.g. "PVB". */
-    val interlayer: String = "PVB",
+    // Pane builds are structured: thickness (mm), colour and finish are
+    // separate fields, selected from dropdowns (see [GlassCatalog]).
+    val pane1ThicknessMm: Int = 6,
+    val pane1Color: String = "Clear",
+    val pane1Finish: String = "FT",
+    val pane2ThicknessMm: Int = 6,
+    val pane2Color: String = "Clear",
+    val pane2Finish: String = "FT",
+    // Spacer is its own section: size (mm) and family are separate fields.
+    val spacerSizeMm: Int = 12,
+    val spacerType: String = "Normal",
+    /** Laminate interlayer (LAM / DGU+LAM). */
+    val interlayerType: String = "PVB",
     /** Linear-metre perimeter factor used by Step 6 LM charges. */
     val perimeterFactor: Int = 2,
 ) {
+    /** Outer / single pane build, e.g. "6mm Clear FT". */
+    val pane1Build: String get() = GlassCatalog.paneBuild(pane1ThicknessMm, pane1Color, pane1Finish)
+
+    /** Inner pane build (DGU/LAM) or laminated pane build (DGU+LAM). */
+    val pane2Build: String get() = GlassCatalog.paneBuild(pane2ThicknessMm, pane2Color, pane2Finish)
+
+    /** Air spacer, e.g. "12mm Normal", "16mm Warm Edge", "12mm Black". */
+    val spacer: String get() = "${spacerSizeMm}mm ${spacerType}".trim()
+
+    /** Interlayer for LAM / DGU+LAM, e.g. "PVB". */
+    val interlayer: String get() = interlayerType
+
     /** Specification label auto-generated from the pane builds. */
     val generatedSpecLabel: String
         get() = when (glassType) {

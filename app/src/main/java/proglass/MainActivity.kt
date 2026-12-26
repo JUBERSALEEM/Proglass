@@ -62,10 +62,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            ProGlassTheme {
-                Surface(Modifier.fillMaxSize()) {
-                    AppRoot()
-                }
+            Surface(Modifier.fillMaxSize()) {
+                AppRoot()
             }
         }
     }
@@ -86,9 +84,10 @@ private fun AppRoot() {
         store.load()
     }
 
+    ProGlassTheme(themeMode = store.themeMode) {
     if (!splashDone || !store.loaded) {
         SplashScreen(onFinished = { splashDone = true })
-        return
+        return@ProGlassTheme
     }
 
     val current = stack.lastOrNull() ?: Screen.Home
@@ -170,5 +169,6 @@ private fun AppRoot() {
             onOpenTerms = { push(Screen.Terms) },
             onOpenPrivacy = { push(Screen.Privacy) },
         )
+    }
     }
 }

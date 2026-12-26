@@ -68,6 +68,9 @@ class AppStore(context: Context) {
         private set
     var userProfile by mutableStateOf(UserProfile())
         private set
+    /** "Clay" (claymorphism) or "Business" (flat professional) — kept separate. */
+    var themeMode by mutableStateOf("Clay")
+        private set
 
     suspend fun load() {
         withContext(Dispatchers.IO) {
@@ -90,6 +93,7 @@ class AppStore(context: Context) {
                     companies = parseCompanies(root.optJSONArray("companies"))
                     lpos = parseLpos(root.optJSONArray("lpos"))
                     userProfile = parseProfile(root.optJSONObject("userProfile"))
+                    themeMode = root.optString("themeMode", "Clay").let { if (it == "Business") "Business" else "Clay" }
                 }.onFailure {
                     // Corrupt/legacy file: start clean rather than crash-loop.
                     seedDefaults()
@@ -112,6 +116,7 @@ class AppStore(context: Context) {
         companies = emptyList()
         lpos = emptyList()
         userProfile = UserProfile()
+        themeMode = "Clay"
     }
 
     fun defaultStocks(): List<StockSheet> = listOf(
@@ -272,6 +277,11 @@ class AppStore(context: Context) {
     }
 
     // ── User profile ─────────────────────────────────────────────────────────
+    suspend fun setThemeMode(mode: String) {
+        themeMode = if (mode == "Business") "Business" else "Clay"
+        persist()
+    }
+
     suspend fun setUserProfile(profile: UserProfile) {
         userProfile = profile
         persist()
@@ -383,6 +393,7 @@ class AppStore(context: Context) {
         root.put("companies", companiesJson(companies))
         root.put("lpos", lposJson(lpos))
         root.put("userProfile", profileJson(userProfile))
+        root.put("themeMode", themeMode)
         val tmp = File(file.parentFile, "proglass-store.tmp")
         tmp.writeText(root.toString())
         if (!tmp.renameTo(file)) {
@@ -426,6 +437,11 @@ class AppStore(context: Context) {
                 arr.put(JSONObject().apply {
                     put("id", s.id); put("name", s.name); put("specLabel", s.specLabel)
                     put("glassType", s.glassType)
+                    put("pane1ThicknessMm", s.pane1ThicknessMm); put("pane1Color", s.pane1Color); put("pane1Finish", s.pane1Finish)
+                    put("pane2ThicknessMm", s.pane2ThicknessMm); put("pane2Color", s.pane2Color); put("pane2Finish", s.pane2Finish)
+                    put("spacerSizeMm", s.spacerSizeMm); put("spacerType", s.spacerType)
+                    put("interlayerType", s.interlayerType)
+                    // Legacy strings kept for downgrade safety / external tools.
                     put("pane1Build", s.pane1Build); put("pane2Build", s.pane2Build)
                     put("spacer", s.spacer); put("interlayer", s.interlayer)
                     put("perimeterFactor", s.perimeterFactor)
@@ -645,18 +661,48 @@ class AppStore(context: Context) {
 
         fun parseSections(arr: JSONArray?): List<SpecSection> {
             if (arr == null || arr.length() == 0) return listOf(SpecSection())
+            fun legacyThickness(s: String, def: Int): Int =
+                Regex("""(\d+)\s*mm""").find(s.lowercase())?.groupValues?.get(1)?.toIntOrNull()?.let {
+                    if (it in proglass.model.GlassCatalog.THICKNESSES) it else it
+                } ?: def
+            fun legacyColor(s: String): String {
+                val l = s.lowercase()
+                return proglass.model.GlassCatalog.COLORS.firstOrNull { l.contains(it.lowercase()) } ?: "Clear"
+            }
+            fun legacyFinish(s: String): String = when {
+                s.contains("FT") -> "FT"
+                s.contains("HS") -> "HS"
+                else -> ""
+            }
+            fun legacySpacerType(s: String): String {
+                val l = s.lowercase()
+                return when {
+                    l.contains("warm") -> "Warm Edge"
+                    l.contains("black") -> "Black"
+                    l.contains("dps") -> "DPS"
+                    else -> "Normal"
+                }
+            }
             return (0 until arr.length()).map { i ->
                 val o = arr.optJSONObject(i) ?: JSONObject()
                 val gt = o.optString("glassType", GlassTypes.SGU)
+                val legacyPane1 = o.optString("pane1Build", o.optString("thicknessLabel", "6mm Clear FT"))
+                val legacyPane2 = o.optString("pane2Build", "6mm Clear FT")
+                val legacySpacer = o.optString("spacer", "12mm ASP")
                 SpecSection(
                     id = o.optString("id").ifBlank { newId() },
                     name = o.optString("name", "Spec ${i + 1}"),
                     specLabel = o.optString("specLabel"),
                     glassType = if (gt in GlassTypes.ALL) gt else GlassTypes.SGU,
-                    pane1Build = o.optString("pane1Build", o.optString("thicknessLabel", "6mm Clear FT")),
-                    pane2Build = o.optString("pane2Build", "6mm Clear FT"),
-                    spacer = o.optString("spacer", "12mm ASP"),
-                    interlayer = o.optString("interlayer", "PVB"),
+                    pane1ThicknessMm = if (o.has("pane1ThicknessMm")) o.optInt("pane1ThicknessMm", 6) else legacyThickness(legacyPane1, 6),
+                    pane1Color = o.optString("pane1Color").ifBlank { legacyColor(legacyPane1) },
+                    pane1Finish = if (o.has("pane1Finish")) o.optString("pane1Finish") else legacyFinish(legacyPane1),
+                    pane2ThicknessMm = if (o.has("pane2ThicknessMm")) o.optInt("pane2ThicknessMm", 6) else legacyThickness(legacyPane2, 6),
+                    pane2Color = o.optString("pane2Color").ifBlank { legacyColor(legacyPane2) },
+                    pane2Finish = if (o.has("pane2Finish")) o.optString("pane2Finish") else legacyFinish(legacyPane2),
+                    spacerSizeMm = if (o.has("spacerSizeMm")) o.optInt("spacerSizeMm", 12) else legacyThickness(legacySpacer, 12),
+                    spacerType = o.optString("spacerType").ifBlank { legacySpacerType(legacySpacer) },
+                    interlayerType = o.optString("interlayerType").ifBlank { o.optString("interlayer", "PVB") },
                     perimeterFactor = o.optInt("perimeterFactor", 2).let { if (it <= 0) 2 else it },
                 )
             }

@@ -164,7 +164,7 @@ fun HomeScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                "ProGlass v1.2.0 · Made for the glass industry",
+                "ProGlass v1.3.0 · Made for the glass industry",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

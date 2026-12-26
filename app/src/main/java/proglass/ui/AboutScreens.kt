@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.dp
 import proglass.core.AppStore
 import kotlinx.coroutines.launch
 
-const val APP_VERSION_LABEL = "1.2.0"
+const val APP_VERSION_LABEL = "1.3.0"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -123,11 +123,19 @@ fun AboutScreen(
         GlassCard {
             SectionTitle("Defaults")
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = currencyText,
-                onValueChange = { currencyText = it.uppercase().filter { c -> c.isLetter() }.take(4) },
-                label = { Text("Default currency (e.g. AED, INR, USD)") },
-                modifier = Modifier.fillMaxWidth(), singleLine = true,
+            CurrencyPicker("Default currency", currencyText) { currencyText = it }
+            Spacer(Modifier.height(10.dp))
+            Text("App theme", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            ChipSelectRow(listOf(Brand.MODE_BUSINESS, Brand.MODE_CLAY), store.themeMode) { mode ->
+                scope.launch { store.setThemeMode(mode) }
+            }
+            Text(
+                if (store.themeMode == Brand.MODE_CLAY)
+                    "Clay — claymorphism: soft inflated clay surfaces on a matte board."
+                else
+                    "Business — flat, professional navy & white. The two themes stay completely separate.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(

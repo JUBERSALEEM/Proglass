@@ -41,18 +41,15 @@ class CalcTest {
 
     @Test
     fun specLabelGeneratedFromBuilds() {
-        // Step 4 is now only a spec generator.
-        val sgu = SpecSection(glassType = GlassTypes.SGU, pane1Build = "6mm Clear FT")
+        // Pane thickness, colour and finish are separate dropdown fields;
+        // the label composes them (e.g. "6mm Clear FT").
+        val sgu = SpecSection(glassType = GlassTypes.SGU)
         assertEquals("6mm Clear FT", sgu.generatedSpecLabel)
-        val dgu = SpecSection(
-            glassType = GlassTypes.DGU, pane1Build = "6mm Clear FT",
-            pane2Build = "6mm Bronze FT", spacer = "12mm ASP",
-        )
-        assertEquals("6mm Clear FT + 12mm ASP + 6mm Bronze FT", dgu.generatedSpecLabel)
-        val lam = SpecSection(
-            glassType = GlassTypes.LAM, pane1Build = "6mm Clear",
-            pane2Build = "6mm Clear", interlayer = "PVB",
-        )
+        val dgu = SpecSection(glassType = GlassTypes.DGU, pane2Color = "Bronze")
+        assertEquals("6mm Clear FT + 12mm Normal + 6mm Bronze FT", dgu.generatedSpecLabel)
+        val warmEdge = dgu.copy(spacerSizeMm = 16, spacerType = "Warm Edge")
+        assertEquals("6mm Clear FT + 16mm Warm Edge + 6mm Bronze FT", warmEdge.generatedSpecLabel)
+        val lam = SpecSection(glassType = GlassTypes.LAM, pane1Finish = "", pane2Finish = "")
         assertEquals("6mm Clear + PVB + 6mm Clear", lam.generatedSpecLabel)
         // Manual label override wins over the generated one.
         assertEquals("Custom label", dgu.copy(specLabel = "Custom label").displaySpecLabel)

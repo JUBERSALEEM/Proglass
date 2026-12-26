@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -119,23 +120,31 @@ fun InquiryListScreen(
                     val (s1, _, pieces) = PiCalc.inquirySqm(inq.lines)
                     GlassCard(Modifier.clickable { onOpen(inq.id) }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            InitialsAvatar(inq.customerName.ifBlank { inq.projectName })
+                            Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(inq.number, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                                Text(inq.customerName.ifBlank { "—" }, style = MaterialTheme.typography.bodyMedium)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(inq.number, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                                    Spacer(Modifier.width(6.dp))
+                                    StatusChip(inq.status)
+                                }
+                                Text(inq.customerName.ifBlank { "—" }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                 Text(
-                                    inq.projectName.ifBlank { "Project not set" },
+                                    listOf(
+                                        inq.projectName.ifBlank { "Project not set" },
+                                        "${inq.lines.count { it.isValid }} lines",
+                                        "$pieces pcs",
+                                        "${SqmCalc.fmt3(s1)} SQM",
+                                        inq.receivedAt,
+                                    ).joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                                 )
                             }
-                            StatusChip(inq.status)
+                            Icon(Icons.Filled.KeyboardArrowRight, contentDescription = "Open", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "${inq.lines.count { it.isValid }} lines · $pieces pcs · ${SqmCalc.fmt3(s1)} SQM · ${inq.receivedAt}",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                         if (inq.convertedPiNumber.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
                             Text("Converted → ${inq.convertedPiNumber}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -319,18 +328,11 @@ fun InquiryEditorScreen(
                         }
                     }
                     Spacer(Modifier.height(4.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ProField("Spec name", sec.name, { specs[specIdx] = sec.copy(name = it) }, Modifier.weight(1f))
-                        ProField("Spec label (optional)", sec.specLabel, { specs[specIdx] = sec.copy(specLabel = it) }, Modifier.weight(1f))
-                    }
-                    if (sec.generatedSpecLabel.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            sec.displaySpecLabel,
-                            style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    ProField("Spec name", sec.name, { specs[specIdx] = sec.copy(name = it) })
+                    Spacer(Modifier.height(8.dp))
+                    // Full Step-4 spec generator, duplicated from Proforma Step 4:
+                    // glass type + per-pane thickness/colour/finish + separate spacer.
+                    SpecBuildEditor(sec = sec, onChange = { specs[specIdx] = it })
                     Spacer(Modifier.height(6.dp))
                     ImportButton(
                         label = "Import Excel/CSV sizes into Specification ${specIdx + 1}",

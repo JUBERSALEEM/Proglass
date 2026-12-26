@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -127,20 +128,38 @@ fun ProformaListScreen(
                     val totals = PiCalc.totals(pi)
                     GlassCard(Modifier.clickable { onOpen(pi.id) }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            InitialsAvatar(pi.customerName.ifBlank { pi.projectName })
+                            Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(pi.number, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                                Text(pi.customerName.ifBlank { "—" }, style = MaterialTheme.typography.bodyMedium)
-                                Text(pi.projectName.ifBlank { "Project not set" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(pi.number, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                                    Spacer(Modifier.width(6.dp))
+                                    StatusChip(pi.status)
+                                }
+                                Text(pi.customerName.ifBlank { "—" }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                if (pi.piType == PiTypes.RECEIVED) {
+                                    Text("Received · supplier PI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+                                }
+                                Text(
+                                    listOf(
+                                        pi.projectName.ifBlank { "Project not set" },
+                                        "${SqmCalc.fmt3(totals.metrics.totalSqm1)} SQM",
+                                        "${totals.metrics.totalPieces} pcs",
+                                        pi.date,
+                                    ).joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                                )
                             }
-                            StatusChip(pi.status)
+                            Icon(Icons.Filled.KeyboardArrowRight, contentDescription = "Open", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Spacer(Modifier.height(6.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("${SqmCalc.fmt3(totals.metrics.totalSqm1)} SQM · ${totals.metrics.totalPieces} pcs", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(Money.fmt(totals.grandTotal, pi.currency), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                        }
-                        if (pi.inquiryNumber.isNotBlank()) {
-                            Text("From inquiry ${pi.inquiryNumber}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                        Spacer(Modifier.height(4.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                if (pi.inquiryNumber.isNotBlank()) "From inquiry ${pi.inquiryNumber}" else pi.currency,
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(Money.fmt(totals.grandTotal, pi.currency), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = { onOpen(pi.id) }) { Text("Open") }
@@ -458,7 +477,7 @@ private fun Step4SpecGenerator(
     onRemove: (Int) -> Unit,
 ) {
     Text(
-        "Step 4 — Spec generator. Choose the glass build for each spec group; the generated specification label is what prints on the A4 document. " +
+        "Step 4 — Spec generator. Pick the glass type, then thickness, colour and finish per pane from the dropdowns (spacer size and type are separate). The generated specification label is what prints on the A4 document. " +
             "There is no price calculation here — enter the Price per SQM by hand on each row in Step 5.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -483,74 +502,27 @@ private fun SpecGeneratorCard(
 ) {
     GlassCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            var nameText by remember(sec.id) { mutableStateOf(sec.name) }
-            OutlinedTextField(
-                value = nameText,
-                onValueChange = { nameText = it; onChange(sec.copy(name = it)) },
-                label = { Text("Group name") }, modifier = Modifier.weight(1f), singleLine = true,
+            Text(
+                "Specification ${index + 1}",
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
             )
             if (canRemove) {
                 IconButton(onClick = onRemove) { Icon(Icons.Filled.Delete, "Remove group", tint = MaterialTheme.colorScheme.error) }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text("Glass type", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-        ChipSelectRow(GlassTypes.ALL, sec.glassType) { onChange(sec.copy(glassType = it)) }
-        Spacer(Modifier.height(8.dp))
-
-        // Pane-build fields per glass type (builds only — no costs).
-        when (sec.glassType) {
-            GlassTypes.SGU -> {
-                ProField("Pane build (e.g. 6mm Clear FT)", sec.pane1Build, { onChange(sec.copy(pane1Build = it)) })
-            }
-            GlassTypes.DGU -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ProField("Outer pane (e.g. 6mm Clear FT)", sec.pane1Build, { onChange(sec.copy(pane1Build = it)) }, Modifier.weight(1f))
-                    ProField("Inner pane (e.g. 6mm Bronze FT)", sec.pane2Build, { onChange(sec.copy(pane2Build = it)) }, Modifier.weight(1f))
-                }
-                Spacer(Modifier.height(8.dp))
-                ProField("Spacer / air gap (e.g. 12mm ASP)", sec.spacer, { onChange(sec.copy(spacer = it)) })
-            }
-            GlassTypes.LAM -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ProField("Outer pane (e.g. 6mm Clear FT)", sec.pane1Build, { onChange(sec.copy(pane1Build = it)) }, Modifier.weight(1f))
-                    ProField("Inner pane (e.g. 6mm Clear FT)", sec.pane2Build, { onChange(sec.copy(pane2Build = it)) }, Modifier.weight(1f))
-                }
-                Spacer(Modifier.height(8.dp))
-                ProField("Interlayer (e.g. PVB)", sec.interlayer, { onChange(sec.copy(interlayer = it)) })
-            }
-            else -> { // DGU+LAM
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ProField("Outer pane (e.g. 6mm Clear FT)", sec.pane1Build, { onChange(sec.copy(pane1Build = it)) }, Modifier.weight(1f))
-                    ProField("Laminated panes (e.g. 6mm Clear FT)", sec.pane2Build, { onChange(sec.copy(pane2Build = it)) }, Modifier.weight(1f))
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ProField("Spacer / air gap (e.g. 12mm ASP)", sec.spacer, { onChange(sec.copy(spacer = it)) }, Modifier.weight(1f))
-                    ProField("Interlayer (e.g. PVB)", sec.interlayer, { onChange(sec.copy(interlayer = it)) }, Modifier.weight(1f))
-                }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        ProField(
-            "Spec label override (optional — blank = generated from builds)",
-            sec.specLabel, { onChange(sec.copy(specLabel = it)) },
+        Spacer(Modifier.height(6.dp))
+        var nameText by remember(sec.id) { mutableStateOf(sec.name) }
+        OutlinedTextField(
+            value = nameText,
+            onValueChange = { nameText = it; onChange(sec.copy(name = it)) },
+            label = { Text("Group name") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            colors = clayFieldColors(),
         )
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Generated specification:", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-            Text(
-                sec.displaySpecLabel.ifBlank { "—" },
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        IntField(
-            "Perimeter factor (LM — Step 6 linear-metre charges)",
-            sec.perimeterFactor, { onChange(sec.copy(perimeterFactor = it.coerceAtLeast(1))) },
-        )
+        SpecBuildEditor(sec = sec, onChange = onChange, showPerimeter = true)
     }
 }
 
@@ -809,7 +781,7 @@ private fun StepSummary(
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ProField("Salesman", salesman, onSalesman, Modifier.weight(1f))
-            ProField("Currency (AED/INR/USD…)", currency, { onCurrency(it.uppercase().take(4)) }, Modifier.weight(1f))
+            CurrencyPicker("Currency", currency, onCurrency, Modifier.weight(1f))
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
