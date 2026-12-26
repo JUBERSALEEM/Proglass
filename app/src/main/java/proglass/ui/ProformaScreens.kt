@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -781,7 +782,7 @@ private fun StepSummary(
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ProField("Salesman", salesman, onSalesman, Modifier.weight(1f))
-            CurrencyPicker("Currency", currency, onCurrency, Modifier.weight(1f))
+            CurrencyPicker("Currency", currency, Modifier.weight(1f)) { onCurrency(it) }
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

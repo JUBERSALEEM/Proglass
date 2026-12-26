@@ -213,7 +213,7 @@ fun LpoEditorScreen(store: AppStore, lpoId: String?, onBack: () -> Unit) {
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ProField("Prepared by", preparedBy, { preparedBy = it }, Modifier.weight(1f))
-                    CurrencyPicker("Currency", currency, { currency = it }, Modifier.weight(1f))
+                    CurrencyPicker("Currency", currency, Modifier.weight(1f)) { currency = it }
                 }
                 Spacer(Modifier.height(8.dp))
                 Text("Status", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)

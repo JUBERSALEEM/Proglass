@@ -187,8 +187,8 @@ fun ClayDropdown(
 fun CurrencyPicker(
     label: String,
     code: String,
-    onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onSelect: (String) -> Unit,
 ) {
     val options = proglass.model.Currencies.ALL.map { it.label }
     ClayDropdown(
